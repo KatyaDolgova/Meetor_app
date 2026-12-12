@@ -4,6 +4,7 @@ from src.crud.impl import (
     AppointmentAttendeeDAO,
     AppointmentDAO,
     AvailabilitySlotsDAO,
+    CategoryDAO,
     ChatMembersDAO,
     ChatMessagesDAO,
     ChatsDAO,
@@ -60,6 +61,7 @@ class Store:
         self._client_note_dao: ClientNoteDAO | None = None
         self._working_hours_dao: WorkingHoursDAO | None = None
         self._availability_slot_dao: AvailabilitySlotsDAO | None = None
+        self._category_dao: CategoryDAO | None = None
         self._lesson_dao: LessonDAO | None = None
         self._lesson_transcript_dao: LessonTranscriptDAO | None = None
         self._lesson_participant_dao: LessonParticipantDAO | None = None
@@ -231,3 +233,10 @@ class Store:
         if self._lesson_participant_dao is None:
             self._lesson_participant_dao = LessonParticipantDAO(session=self._session)
         return self._lesson_participant_dao
+
+    @property
+    def category(self) -> CategoryDAO:
+        """Возвращает интерфейс для работы со справочником категорий."""
+        if self._category_dao is None:
+            self._category_dao = CategoryDAO(session=self._session)
+        return self._category_dao
