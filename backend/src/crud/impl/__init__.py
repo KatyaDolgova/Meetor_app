@@ -8,6 +8,7 @@ from src.crud.impl.client import ClientDAO
 from src.crud.impl.client_note import ClientNoteDAO
 from src.crud.impl.favorites import FavoritesDAO
 from src.crud.impl.lesson import LessonDAO
+from src.crud.impl.lesson_material import LessonMaterialDAO, LessonMaterialHideDAO
 from src.crud.impl.lesson_participant import LessonParticipantDAO
 from src.crud.impl.lesson_transcript import LessonTranscriptDAO
 from src.crud.impl.payment_method import PaymentMethodDAO
@@ -32,5 +33,7 @@ __all__ = [
     "LessonDAO",
     "LessonParticipantDAO",
     "LessonTranscriptDAO",
+    "LessonMaterialDAO",
+    "LessonMaterialHideDAO",
     "CategoryDAO",
 ]
