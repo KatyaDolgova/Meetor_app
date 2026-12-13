@@ -253,6 +253,8 @@ class Store:
                 session=self._session
             )
         return self._lesson_material_hide_dao
+
+    @property
     def category(self) -> CategoryDAO:
         """Возвращает интерфейс для работы со справочником категорий."""
         if self._category_dao is None:

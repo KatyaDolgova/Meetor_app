@@ -1,7 +1,7 @@
 """lesson materials and personal hides
 
 Revision ID: f66e1e3a4c57
-Revises: a6d4e8b2c915
+Revises: 8a0357015ab5
 Create Date: 2026-12-07
 
 """
@@ -14,7 +14,7 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 revision: str = "f66e1e3a4c57"
-down_revision: Union[str, Sequence[str], None] = "a6d4e8b2c915"
+down_revision: Union[str, Sequence[str], None] = "8a0357015ab5"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
