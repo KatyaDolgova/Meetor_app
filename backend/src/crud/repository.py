@@ -12,6 +12,8 @@ from src.crud.impl import (
     ClientNoteDAO,
     FavoritesDAO,
     LessonDAO,
+    LessonMaterialDAO,
+    LessonMaterialHideDAO,
     LessonParticipantDAO,
     LessonTranscriptDAO,
     PaymentMethodDAO,
@@ -67,6 +69,8 @@ class Store:
         self._lesson_dao: LessonDAO | None = None
         self._lesson_transcript_dao: LessonTranscriptDAO | None = None
         self._lesson_participant_dao: LessonParticipantDAO | None = None
+        self._lesson_material_dao: LessonMaterialDAO | None = None
+        self._lesson_material_hide_dao: LessonMaterialHideDAO | None = None
 
     @property
     def session(self) -> AsyncSession:
@@ -235,6 +239,22 @@ class Store:
         if self._lesson_participant_dao is None:
             self._lesson_participant_dao = LessonParticipantDAO(session=self._session)
         return self._lesson_participant_dao
+
+    @property
+    def lesson_material(self) -> LessonMaterialDAO:
+        """Возвращает интерфейс для работы с материалами уроков."""
+        if self._lesson_material_dao is None:
+            self._lesson_material_dao = LessonMaterialDAO(session=self._session)
+        return self._lesson_material_dao
+
+    @property
+    def lesson_material_hide(self) -> LessonMaterialHideDAO:
+        """Возвращает интерфейс для работы с личным скрытием материалов."""
+        if self._lesson_material_hide_dao is None:
+            self._lesson_material_hide_dao = LessonMaterialHideDAO(
+                session=self._session
+            )
+        return self._lesson_material_hide_dao
 
     @property
     def category(self) -> CategoryDAO:
