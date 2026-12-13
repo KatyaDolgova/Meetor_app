@@ -1,5 +1,4 @@
 import uuid
-from decimal import Decimal
 
 import pytest
 import pytest_asyncio
@@ -54,8 +53,8 @@ async def specialist_token(specialist):
 
 
 @pytest_asyncio.fixture
-async def another_specialist(store):
-    """Второй специалист (для проверки 403 на чужую)."""
+async def another_specialist_token(store):
+    """Создаёт второго специалиста и его токен (для проверки 403)."""
     user = await store.user.add(
         return_model=True,
         email=f"spec2-{uuid.uuid4()}@example.com",
@@ -70,7 +69,10 @@ async def another_specialist(store):
         session_duration_minutes=60,
     )
     await store.session.commit()
-    return user
+
+    auth_service = AuthService()
+    tokens = auth_service.create_tokens({"sub": str(user.id), "type": "SPECIALIST"})
+    return tokens.token
 
 
 class TestServicesEndpoints:
@@ -96,7 +98,9 @@ class TestServicesEndpoints:
         assert data["is_hidden"] is False
 
     @pytest.mark.asyncio
-    async def test_create_service_invalid_price(self, client, specialist_token, category):
+    async def test_create_service_invalid_price(
+        self, client, specialist_token, category
+    ):
         """Цена <= 0 отклоняется Pydantic-валидацией (422)."""
         response = client.post(
             "/specialists/services/me",
@@ -111,73 +115,86 @@ class TestServicesEndpoints:
 
     @pytest.mark.asyncio
     async def test_update_foreign_service_returns_403(
-        self, client, specialist_token, another_specialist, category, store
+        self, client, specialist_token, another_specialist_token, category
     ):
         """Попытка изменить чужую услугу возвращает 403."""
-        service = await store.service.add(
-            return_model=True,
-            specialist_id=another_specialist.id,
-            category_id=category.id,
-            title="Чужая услуга",
-            price=Decimal("1000.00"),
+        # Создаём услугу от имени ВТОРОГО специалиста через API
+        create_resp = client.post(
+            "/specialists/services/me",
+            json={
+                "category_id": category.id,
+                "title": "Чужая услуга",
+                "price": "1000.00",
+            },
+            headers={"Authorization": f"Bearer {another_specialist_token}"},
         )
-        await store.session.commit()
+        service_id = create_resp.json()["id"]
 
+        # Пытаемся изменить от имени ПЕРВОГО специалиста
         response = client.patch(
-            f"/specialists/services/me/{service.id}",
+            f"/specialists/services/me/{service_id}",
             json={"title": "Взлом"},
             headers={"Authorization": f"Bearer {specialist_token}"},
         )
         assert response.status_code == 403
 
     @pytest.mark.asyncio
-    async def test_hide_service_keeps_record(
-        self, client, specialist, specialist_token, category, store
-    ):
+    async def test_hide_service_keeps_record(self, client, specialist_token, category):
         """Скрытие услуги оставляет запись в БД (is_hidden=True)."""
-        service = await store.service.add(
-            return_model=True,
-            specialist_id=specialist.id,
-            category_id=category.id,
-            title="Скрываемая",
-            price=Decimal("500.00"),
+        # Создаём через API
+        create_resp = client.post(
+            "/specialists/services/me",
+            json={
+                "category_id": category.id,
+                "title": "Скрываемая",
+                "price": "500.00",
+            },
+            headers={"Authorization": f"Bearer {specialist_token}"},
         )
-        await store.session.commit()
+        service_id = create_resp.json()["id"]
 
+        # Скрываем через API
         response = client.patch(
-            f"/specialists/services/me/{service.id}/hide",
+            f"/specialists/services/me/{service_id}/hide",
             headers={"Authorization": f"Bearer {specialist_token}"},
         )
         assert response.status_code == 204
 
-        await store.session.refresh(service)
-        db_service = await store.service.find_by_id(service.id)
-        assert db_service is not None
-        assert db_service.is_hidden is True
+        # Проверяем через публичный API (там не должно быть скрытых)
+        # А чтобы проверить, что в БД запись осталась, мы дергаем список "мои услуги"
+        my_services = client.get(
+            "/specialists/services/me",
+            headers={"Authorization": f"Bearer {specialist_token}"},
+        ).json()
+
+        hidden_service = next(s for s in my_services if s["id"] == service_id)
+        assert hidden_service["is_hidden"] is True
 
     @pytest.mark.asyncio
     async def test_public_list_hides_hidden(
-        self, client, specialist, category, store
+        self, client, specialist, specialist_token, category, store
     ):
         """Публичный список не отдает скрытые услуги."""
-        await store.service.add(
-            return_model=False,
-            specialist_id=specialist.id,
-            category_id=category.id,
-            title="Видимая",
-            price=Decimal("1000.00"),
-            is_hidden=False,
+        # Создаём две услуги через API
+        client.post(
+            "/specialists/services/me",
+            json={"category_id": category.id, "title": "Видимая", "price": "1000.00"},
+            headers={"Authorization": f"Bearer {specialist_token}"},
         )
-        await store.service.add(
-            return_model=False,
-            specialist_id=specialist.id,
-            category_id=category.id,
-            title="Скрытая",
-            price=Decimal("2000.00"),
-            is_hidden=True,
+        create_resp = client.post(
+            "/specialists/services/me",
+            json={"category_id": category.id, "title": "Скрытая", "price": "2000.00"},
+            headers={"Authorization": f"Bearer {specialist_token}"},
         )
-        await store.session.commit()
+        hidden_id = create_resp.json()["id"]
 
+        # Скрываем вторую
+        client.patch(
+            f"/specialists/services/me/{hidden_id}/hide",
+            headers={"Authorization": f"Bearer {specialist_token}"},
+        )
+
+        # Проверяем публичный список
         response = client.get(f"/specialists/services/public/{specialist.id}")
         assert response.status_code == 200
         data = response.json()
