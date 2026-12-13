@@ -14,12 +14,14 @@ def _uniq(prefix: str) -> str:
 @pytest_asyncio.fixture
 async def category(store):
     """Создаёт тестовую категорию (из Т-20) для привязки услуг."""
-    return await store.category.add(
+    cat = await store.category.add(
         return_model=True,
         name="Тестовая категория",
         slug=_uniq("test-cat"),
         sort_order=0,
     )
+    await store.session.commit()
+    return cat
 
 
 @pytest_asyncio.fixture
@@ -202,3 +204,41 @@ class TestServicesEndpoints:
         titles = [s["title"] for s in data]
         assert "Видимая" in titles
         assert "Скрытая" not in titles
+
+    @pytest.mark.asyncio
+    async def test_update_service_partial(self, client, specialist_token, category):
+        """Если поля не передали — они остаются прежними."""
+        create_resp = client.post(
+            "/specialists/services/me",
+            json={"category_id": category.id, "title": "Старое", "price": "1000.00"},
+            headers={"Authorization": f"Bearer {specialist_token}"},
+        )
+        service_id = create_resp.json()["id"]
+
+        resp = client.patch(
+            f"/specialists/services/me/{service_id}",
+            json={"price": "2000.00"},  # передаем только цену
+            headers={"Authorization": f"Bearer {specialist_token}"},
+        )
+        assert resp.status_code == 200
+        assert resp.json()["title"] == "Старое"  # не изменилось
+        assert float(resp.json()["price"]) == 2000.0
+
+    @pytest.mark.asyncio
+    async def test_update_service_null_validation(
+        self, client, specialist_token, category
+    ):
+        """Явная передача null в title/category_id/price возвращает 422."""
+        create_resp = client.post(
+            "/specialists/services/me",
+            json={"category_id": category.id, "title": "Услуга", "price": "1000.00"},
+            headers={"Authorization": f"Bearer {specialist_token}"},
+        )
+        service_id = create_resp.json()["id"]
+
+        resp = client.patch(
+            f"/specialists/services/me/{service_id}",
+            json={"title": None},  # явный null
+            headers={"Authorization": f"Bearer {specialist_token}"},
+        )
+        assert resp.status_code == 422
