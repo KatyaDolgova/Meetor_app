@@ -96,9 +96,7 @@ class TestServicesEndpoints:
         assert data["is_hidden"] is False
 
     @pytest.mark.asyncio
-    async def test_create_service_invalid_price(
-        self, client, specialist_token, category
-    ):
+    async def test_create_service_invalid_price(self, client, specialist_token, category):
         """Цена <= 0 отклоняется Pydantic-валидацией (422)."""
         response = client.post(
             "/specialists/services/me",
@@ -158,7 +156,9 @@ class TestServicesEndpoints:
         assert db_service.is_hidden is True
 
     @pytest.mark.asyncio
-    async def test_public_list_hides_hidden(self, client, specialist, category, store):
+    async def test_public_list_hides_hidden(
+        self, client, specialist, category, store
+    ):
         """Публичный список не отдает скрытые услуги."""
         await store.service.add(
             return_model=False,
