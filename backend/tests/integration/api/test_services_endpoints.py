@@ -5,6 +5,7 @@ import pytest
 import pytest_asyncio
 
 from src.models.enums import UserRole
+from src.services.auth import AuthService
 
 
 def _uniq(prefix: str) -> str:
@@ -43,6 +44,16 @@ async def specialist(store):
 
 
 @pytest_asyncio.fixture
+async def specialist_token(specialist):
+    """Создаёт реальный JWT-токен для специалиста."""
+    auth_service = AuthService()
+    tokens = auth_service.create_tokens(
+        {"sub": str(specialist.id), "type": "SPECIALIST"}
+    )
+    return tokens.token
+
+
+@pytest_asyncio.fixture
 async def another_specialist(store):
     """Второй специалист (для проверки 403 на чужую)."""
     user = await store.user.add(
@@ -66,60 +77,45 @@ class TestServicesEndpoints:
     """Интеграционные тесты для услуг специалистов (Т-21)."""
 
     @pytest.mark.asyncio
-    async def test_create_service_success(self, client, specialist, category):
+    async def test_create_service_success(self, client, specialist_token, category):
         """Успешное создание услуги (цена > 0)."""
-        # Устанавливаем заголовок авторизации (или переопределяем зависимость)
-        # В проекте для этого используется app.dependency_overrides
-        from main import app
-        from src.core.dependencies import get_current_specialist_id
-
-        app.dependency_overrides[get_current_specialist_id] = lambda: specialist.id
-
-        try:
-            response = client.post(
-                "/specialists/services/me",
-                json={
-                    "category_id": category.id,
-                    "title": "Математика",
-                    "description": "Подготовка к ЕГЭ",
-                    "price": "1500.00",
-                },
-            )
-            assert response.status_code == 201
-            data = response.json()
-            assert data["title"] == "Математика"
-            assert float(data["price"]) == 1500.0
-            assert data["is_hidden"] is False
-        finally:
-            app.dependency_overrides.pop(get_current_specialist_id, None)
+        response = client.post(
+            "/specialists/services/me",
+            json={
+                "category_id": category.id,
+                "title": "Математика",
+                "description": "Подготовка к ЕГЭ",
+                "price": "1500.00",
+            },
+            headers={"Authorization": f"Bearer {specialist_token}"},
+        )
+        assert response.status_code == 201
+        data = response.json()
+        assert data["title"] == "Математика"
+        assert float(data["price"]) == 1500.0
+        assert data["is_hidden"] is False
 
     @pytest.mark.asyncio
-    async def test_create_service_invalid_price(self, client, specialist, category):
+    async def test_create_service_invalid_price(
+        self, client, specialist_token, category
+    ):
         """Цена <= 0 отклоняется Pydantic-валидацией (422)."""
-        from main import app
-        from src.core.dependencies import get_current_specialist_id
-
-        app.dependency_overrides[get_current_specialist_id] = lambda: specialist.id
-
-        try:
-            response = client.post(
-                "/specialists/services/me",
-                json={
-                    "category_id": category.id,
-                    "title": "Бесплатно",
-                    "price": "0",
-                },
-            )
-            assert response.status_code == 422
-        finally:
-            app.dependency_overrides.pop(get_current_specialist_id, None)
+        response = client.post(
+            "/specialists/services/me",
+            json={
+                "category_id": category.id,
+                "title": "Бесплатно",
+                "price": "0",
+            },
+            headers={"Authorization": f"Bearer {specialist_token}"},
+        )
+        assert response.status_code == 422
 
     @pytest.mark.asyncio
     async def test_update_foreign_service_returns_403(
-        self, client, specialist, another_specialist, category, store
+        self, client, specialist_token, another_specialist, category, store
     ):
         """Попытка изменить чужую услугу возвращает 403."""
-        # Создаём услугу от имени другого специалиста
         service = await store.service.add(
             return_model=True,
             specialist_id=another_specialist.id,
@@ -129,23 +125,17 @@ class TestServicesEndpoints:
         )
         await store.session.commit()
 
-        from main import app
-        from src.core.dependencies import get_current_specialist_id
-
-        # Авторизуемся как specialist (а услуга принадлежит another_specialist)
-        app.dependency_overrides[get_current_specialist_id] = lambda: specialist.id
-
-        try:
-            response = client.patch(
-                f"/specialists/services/me/{service.id}",
-                json={"title": "Взлом"},
-            )
-            assert response.status_code == 403
-        finally:
-            app.dependency_overrides.pop(get_current_specialist_id, None)
+        response = client.patch(
+            f"/specialists/services/me/{service.id}",
+            json={"title": "Взлом"},
+            headers={"Authorization": f"Bearer {specialist_token}"},
+        )
+        assert response.status_code == 403
 
     @pytest.mark.asyncio
-    async def test_hide_service_keeps_record(self, client, specialist, category, store):
+    async def test_hide_service_keeps_record(
+        self, client, specialist, specialist_token, category, store
+    ):
         """Скрытие услуги оставляет запись в БД (is_hidden=True)."""
         service = await store.service.add(
             return_model=True,
@@ -156,29 +146,20 @@ class TestServicesEndpoints:
         )
         await store.session.commit()
 
-        from main import app
-        from src.core.dependencies import get_current_specialist_id
+        response = client.patch(
+            f"/specialists/services/me/{service.id}/hide",
+            headers={"Authorization": f"Bearer {specialist_token}"},
+        )
+        assert response.status_code == 204
 
-        app.dependency_overrides[get_current_specialist_id] = lambda: specialist.id
-
-        try:
-            response = client.patch(f"/specialists/services/me/{service.id}/hide")
-            assert response.status_code == 204
-
-            # Обновляем объект из БД (сбрасываем кэш)
-            await store.session.refresh(service)
-
-            # Проверяем, что запись осталась и флаг is_hidden=True
-            db_service = await store.service.find_by_id(service.id)
-            assert db_service is not None
-            assert db_service.is_hidden is True
-        finally:
-            app.dependency_overrides.pop(get_current_specialist_id, None)
+        await store.session.refresh(service)
+        db_service = await store.service.find_by_id(service.id)
+        assert db_service is not None
+        assert db_service.is_hidden is True
 
     @pytest.mark.asyncio
     async def test_public_list_hides_hidden(self, client, specialist, category, store):
         """Публичный список не отдает скрытые услуги."""
-        # Видимая
         await store.service.add(
             return_model=False,
             specialist_id=specialist.id,
@@ -187,7 +168,6 @@ class TestServicesEndpoints:
             price=Decimal("1000.00"),
             is_hidden=False,
         )
-        # Скрытая
         await store.service.add(
             return_model=False,
             specialist_id=specialist.id,
