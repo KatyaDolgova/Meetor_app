@@ -1,4 +1,5 @@
 from src.models.enums.chats import ChatType
+from src.models.enums.lesson_materials import LessonMaterialStatus, LessonMaterialType
 from src.models.enums.payment_methods import PaymentMethodType, TransactionStatus
 from src.models.enums.schedules import DayOfWeek
 from src.models.enums.slots import SlotSource, SlotStatus
@@ -33,4 +34,6 @@ __all__ = [
     "SlotSource",
     "TranscriptStatus",
     "TranscriptionModel",
+    "LessonMaterialStatus",
+    "LessonMaterialType",
 ]

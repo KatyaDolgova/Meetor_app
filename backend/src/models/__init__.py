@@ -6,6 +6,8 @@ from src.models.client import ClientProfile
 from src.models.client_note import ClientNote
 from src.models.enums import (
     AdminRole,
+    LessonMaterialStatus,
+    LessonMaterialType,
     SlotSource,
     SlotStatus,
     TransactionStatus,
@@ -15,6 +17,7 @@ from src.models.enums import (
 )
 from src.models.favorites import UserFavorite
 from src.models.lesson import Lesson
+from src.models.lesson_material import LessonMaterial, LessonMaterialHide
 from src.models.lesson_participant import LessonParticipant
 from src.models.lesson_transcript import LessonTranscript
 from src.models.payment_method import PaymentMethod
@@ -48,5 +51,9 @@ __all__ = [
     "Lesson",
     "LessonParticipant",
     "LessonTranscript",
+    "LessonMaterial",
+    "LessonMaterialHide",
+    "LessonMaterialType",
+    "LessonMaterialStatus",
     "TranscriptStatus",
 ]
