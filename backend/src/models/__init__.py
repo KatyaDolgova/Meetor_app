@@ -1,6 +1,7 @@
 from src.models.appointment import Appointment, AppointmentAttendee
 from src.models.availability_slot import AvailabilitySlot
 from src.models.base import Base, BaseWithTimestamps
+from src.models.category import Category
 from src.models.chats import Chat, ChatMember, ChatMessage
 from src.models.client import ClientProfile
 from src.models.client_note import ClientNote
@@ -28,6 +29,7 @@ from src.models.user import AdminProfile, User
 __all__ = [
     "BaseWithTimestamps",
     "Base",
+    "Category",
     "User",
     "PaymentMethod",
     "UserGender",
