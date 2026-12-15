@@ -12,6 +12,7 @@ from src.crud.impl.lesson_material import LessonMaterialDAO, LessonMaterialHideD
 from src.crud.impl.lesson_participant import LessonParticipantDAO
 from src.crud.impl.lesson_transcript import LessonTranscriptDAO
 from src.crud.impl.payment_method import PaymentMethodDAO
+from src.crud.impl.service import ServiceDAO
 from src.crud.impl.specialist import SpecialistDAO
 from src.crud.impl.user import UserDAO
 from src.crud.impl.working_hours import WorkingHoursDAO
@@ -36,4 +37,5 @@ __all__ = [
     "LessonMaterialDAO",
     "LessonMaterialHideDAO",
     "CategoryDAO",
+    "ServiceDAO",
 ]

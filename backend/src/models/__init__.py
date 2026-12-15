@@ -22,6 +22,7 @@ from src.models.lesson_material import LessonMaterial, LessonMaterialHide
 from src.models.lesson_participant import LessonParticipant
 from src.models.lesson_transcript import LessonTranscript
 from src.models.payment_method import PaymentMethod
+from src.models.service import Service
 from src.models.specialist import SpecialistProfile
 from src.models.specialist_schedule import SpecialistWorkingHours
 from src.models.user import AdminProfile, User
@@ -36,6 +37,7 @@ __all__ = [
     "UserRole",
     "ClientProfile",
     "ClientNote",
+    "Service",
     "SpecialistProfile",
     "SpecialistWorkingHours",
     "UserFavorite",

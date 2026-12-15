@@ -17,6 +17,7 @@ from src.crud.impl import (
     LessonParticipantDAO,
     LessonTranscriptDAO,
     PaymentMethodDAO,
+    ServiceDAO,
     SpecialistDAO,
     UserDAO,
     WorkingHoursDAO,
@@ -64,6 +65,7 @@ class Store:
         self._working_hours_dao: WorkingHoursDAO | None = None
         self._availability_slot_dao: AvailabilitySlotsDAO | None = None
         self._category_dao: CategoryDAO | None = None
+        self._service_dao: ServiceDAO | None = None
         self._lesson_dao: LessonDAO | None = None
         self._lesson_transcript_dao: LessonTranscriptDAO | None = None
         self._lesson_participant_dao: LessonParticipantDAO | None = None
@@ -260,3 +262,10 @@ class Store:
         if self._category_dao is None:
             self._category_dao = CategoryDAO(session=self._session)
         return self._category_dao
+
+    @property
+    def service(self) -> ServiceDAO:
+        """Возвращает интерфейс для работы с услугами специалистов."""
+        if self._service_dao is None:
+            self._service_dao = ServiceDAO(session=self._session)
+        return self._service_dao
