@@ -1,3 +1,4 @@
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings
 
 
@@ -46,6 +47,13 @@ class Settings(BaseSettings):
     WHISPER_BATCHED: bool = True
     WHISPER_BATCH_SIZE: int = 8
     TRANSCRIBE_LANGUAGE: str | None = "ru"
+
+    # Языковая модель для генерации материалов урока.
+    LLM_BACKEND: str = "groq"
+    LLM_MODEL: str = "qwen/qwen3.8-27b"
+    LLM_BASE_URL: str = "https://api.groq.com/openai/v1"
+    LLM_TIMEOUT_SECONDS: float = 30.0
+    GROQ_API_KEY: SecretStr | None = None
 
     # Аудио уроков хранится вне /static: статика раздаётся публично.
     LESSON_AUDIO_DIR: str = "media/lessons"
