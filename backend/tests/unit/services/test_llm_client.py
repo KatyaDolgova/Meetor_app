@@ -8,6 +8,7 @@ from src.config import settings
 from src.services.llm import groq
 from src.services.llm.base import LLMError, LLMResult
 from src.services.llm.factory import get_llm_client
+from tests.fake_llm import FakeLLMClient
 
 
 @pytest.fixture
@@ -116,3 +117,47 @@ def test_factory_rejects_unknown_backend(monkeypatch):
 
     with pytest.raises(ValueError, match="LLM_BACKEND"):
         get_llm_client()
+
+
+def test_groq_model_can_be_switched_in_settings(llm, monkeypatch):
+    main_model = "qwen/qwen3.8-27b"
+    backup_model = "openai/gpt-oss-120b"
+    requested_models = []
+
+    def handle_request(request):
+        model = json.loads(request.content)["model"]
+        requested_models.append(model)
+        if model == main_model:
+            return httpx.Response(429)
+        return httpx.Response(
+            200,
+            json={"model": model, "choices": [{"message": {"content": "Конспект."}}]},
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handle_request)) as http_client:
+        monkeypatch.setattr(groq, "post", http_client.post)
+        monkeypatch.setattr(settings, "LLM_MODEL", main_model)
+        with pytest.raises(LLMError, match="HTTP 429"):
+            get_llm_client().generate("Сделай конспект.", "Текст урока.")
+
+        monkeypatch.setattr(settings, "LLM_MODEL", backup_model)
+        result = get_llm_client().generate("Сделай конспект.", "Текст урока.")
+
+    assert requested_models == [main_model, backup_model]
+    assert result.model == backup_model
+
+
+def test_fake_llm_returns_scripted_outcomes_and_records_calls():
+    result = LLMResult(text="Конспект.", model="fake")
+    error = LLMError("Лимит исчерпан.", status_code=429)
+    client = FakeLLMClient([result, error])
+
+    assert client.generate("Сделай конспект.", "Первая часть.") == result
+    with pytest.raises(LLMError, match="Лимит исчерпан") as caught:
+        client.generate("Сделай конспект.", "Вторая часть.")
+
+    assert caught.value.status_code == 429
+    assert client.calls == [
+        ("Сделай конспект.", "Первая часть."),
+        ("Сделай конспект.", "Вторая часть."),
+    ]
