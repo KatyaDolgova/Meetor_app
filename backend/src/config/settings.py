@@ -55,6 +55,7 @@ class Settings(BaseSettings):
     LLM_BASE_URL: str = "https://api.groq.com/openai/v1"
     LLM_TIMEOUT_SECONDS: float = 30.0
     GROQ_API_KEY: SecretStr | None = None
+    OLLAMA_BASE_URL: str = "http://ollama:11434"
 
     # Аудио уроков хранится вне /static: статика раздаётся публично.
     LESSON_AUDIO_DIR: str = "media/lessons"

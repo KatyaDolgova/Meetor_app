@@ -18,6 +18,10 @@ class RetryTranscriptionRequest(BaseModel):
     model: TranscriptionModel | None = None
 
 
+class LessonQuestionRequest(BaseModel):
+    question: str
+
+
 class LessonSchema(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
