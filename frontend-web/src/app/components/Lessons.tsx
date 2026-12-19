@@ -42,18 +42,19 @@ import {
 	LESSON_EXTENSIONS,
 	MAX_LESSON_UPLOAD_MB,
 	UNSUPPORTED_FORMAT_MESSAGE,
-	createShortSummary,
 	getLesson,
 	getLessonModels,
+	getSummaryJob,
 	getTranscript,
 	listLessons,
 	retryLesson,
+	startSummaryJob,
 	uploadLesson,
 	type Contact,
 	type Lesson,
 	type LessonScope,
+	type LessonSummaryJob,
 	type ModelOption,
-	type ShortLessonSummary,
 	type Transcript,
 	type TranscriptStatus,
 	type TranscriptionModel,
@@ -716,37 +717,85 @@ function Highlighted({ text, needle }: { text: string; needle: string }) {
 }
 
 function LessonSummary({ token, lessonId }: { token: string; lessonId: string }) {
-	const [summary, setSummary] = useState<ShortLessonSummary | null>(null);
-	const [pending, setPending] = useState(false);
+	const [summary, setSummary] = useState<LessonSummaryJob | null>(null);
+	const [starting, setStarting] = useState(false);
+	const [loaded, setLoaded] = useState(false);
+	const [refresh, setRefresh] = useState(0);
 	const [error, setError] = useState('');
+	const active = summary?.status === 'PENDING' || summary?.status === 'PROCESSING';
+
+	useEffect(() => {
+		let disposed = false;
+		let timer: ReturnType<typeof setTimeout>;
+		async function poll() {
+			let keepPolling = active;
+			try {
+				const result = await getSummaryJob(token, lessonId);
+				if (disposed) return;
+				setSummary(result);
+				setLoaded(true);
+				setError('');
+				keepPolling = result?.status === 'PENDING' || result?.status === 'PROCESSING';
+			} catch (err) {
+				if (disposed) return;
+				setError(err instanceof Error ? err.message : 'Не удалось получить статус конспекта.');
+			}
+			if (!disposed && keepPolling) timer = setTimeout(poll, POLL_INTERVAL_MS);
+		}
+		void poll();
+		return () => {
+			disposed = true;
+			clearTimeout(timer);
+		};
+	}, [token, lessonId, active, refresh]);
 
 	async function generate() {
-		setPending(true);
+		setStarting(true);
 		setError('');
 		try {
-			setSummary(await createShortSummary(token, lessonId));
+			setSummary(await startSummaryJob(token, lessonId));
 		} catch (err) {
 			setError(err instanceof Error ? err.message : 'Не удалось создать конспект.');
 		} finally {
-			setPending(false);
+			setStarting(false);
 		}
 	}
 
 	return (
-		<section className='space-y-3 rounded-lg border p-4 dark:border-gray-700' aria-busy={pending}>
+		<section className='space-y-3 rounded-lg border p-4 dark:border-gray-700'>
 			<h3 className='font-semibold'>Конспект урока</h3>
-			<p className='text-sm text-gray-600 dark:text-gray-300'>Для коротких уроков. Текст расшифровки будет отправлен в Groq.</p>
-			<Button type='button' onClick={generate} disabled={pending}>
-				{pending ? 'Готовим конспект…' : summary ? 'Создать заново' : 'Сделать конспект'}
-			</Button>
-			{error && <p role='alert' className='text-sm text-red-700 dark:text-red-300'>{error}</p>}
-			{error && summary && <p className='text-sm text-gray-600 dark:text-gray-300'>Ниже показан предыдущий конспект.</p>}
-			{summary?.fallback_used && (
-				<p role='status' className='text-sm text-gray-700 dark:text-gray-300'>
-					Основная модель исчерпала лимит. Конспект подготовила запасная модель {summary.model}.
+			{!summary && loaded && (
+				<>
+					<p className='text-sm text-gray-600 dark:text-gray-300'>Текст расшифровки будет отправлен в Groq.</p>
+					<Button type='button' onClick={generate} disabled={starting}>
+						{starting ? 'Запускаем…' : 'Сделать конспект'}
+					</Button>
+				</>
+			)}
+			{!loaded && error && (
+				<Button type='button' variant='outline' onClick={() => setRefresh((n) => n + 1)}>Обновить статус</Button>
+			)}
+			{summary && (active || summary.total_parts !== null) && (
+				<p role='status' className='text-sm text-gray-600 dark:text-gray-300'>
+					{summary.status === 'PENDING' ? 'В очереди. ' : summary.status === 'PROCESSING' ? 'Готовим конспект. ' : ''}
+					{summary.total_parts !== null && `Готово частей: ${summary.completed_parts} из ${summary.total_parts}.`}
 				</p>
 			)}
-			{summary && (
+			{error && <p role='alert' className='text-sm text-red-700 dark:text-red-300'>{error}</p>}
+			{summary?.status === 'FAILED' && <p role='alert' className='text-sm text-red-700 dark:text-red-300'>{summary.error}</p>}
+			{summary?.can_resume && (
+				<Button type='button' onClick={generate} disabled={starting}>
+					{starting ? 'Запускаем…' : summary.completed_parts ? 'Продолжить' : 'Попробовать снова'}
+				</Button>
+			)}
+			{summary?.fallback_used && (
+				<p role='status' className='text-sm text-gray-700 dark:text-gray-300'>
+					Основная модель исчерпала лимит. Для части работы использована запасная модель.
+				</p>
+			)}
+			{summary && summary.points.length > 0 && (
+				<>
+				{summary.status !== 'DONE' && <h4 className='font-medium'>Частичный конспект</h4>}
 				<ul className='space-y-3 pt-2'>
 					{summary.points.map((point, index) => (
 						<li key={index} className='flex items-start gap-3'>
@@ -762,6 +811,7 @@ function LessonSummary({ token, lessonId }: { token: string; lessonId: string })
 						</li>
 					))}
 				</ul>
+				</>
 			)}
 		</section>
 	);
