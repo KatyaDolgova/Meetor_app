@@ -57,9 +57,38 @@ services:
             - worker
             - --loglevel=info
             - --concurrency=1
+            - --queues=celery
         volumes:
             - ./backend:/app
             - whisper_models:/models
+        depends_on:
+            db:
+                condition: service_healthy
+            redis:
+                condition: service_healthy
+
+    summary-worker:
+        build:
+            context: backend
+            dockerfile: Dockerfile
+        restart: unless-stopped
+        env_file:
+            - .env
+        environment:
+            - RUN_MIGRATIONS=0
+        healthcheck:
+            disable: true
+        working_dir: /app
+        command:
+            - celery
+            - -A
+            - src.tasks.celery_app
+            - worker
+            - --loglevel=info
+            - --concurrency=1
+            - --queues=lesson_summaries
+        volumes:
+            - ./backend:/app
         depends_on:
             db:
                 condition: service_healthy
