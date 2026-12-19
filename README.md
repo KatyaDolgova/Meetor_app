@@ -37,6 +37,8 @@ cp .env.example .env
 # Fill in your values (see Environment Variables section below)
 ```
 
+On Windows PowerShell, use `Copy-Item .env.example .env` when setting up a fresh checkout. Reuse your existing `.env` on subsequent runs.
+
 ### 2. Run with Docker (recommended)
 
 ```bash
@@ -48,22 +50,30 @@ make build_dev      # Rebuild images
 Or directly:
 
 ```bash
-docker compose up
+docker compose up -d --build
+docker compose ps
 ```
 
 Services started:
 - `backend` — FastAPI at http://localhost:8000
 - `db` — PostgreSQL at port 5432
-- `redis-prod` — Redis at port 6379
-- `celery-worker` — Background task worker
-- `frontend-web` — Web client at http://localhost:5173
+- `redis` — Redis at port 6379
+- `worker` — Background transcription worker
+- `summary-worker` — Background lesson summary worker
+- `frontend` — Web client at http://localhost:5173
 
 ### 3. Apply database migrations
+
+Docker Compose runs migrations on backend startup. For a backend running outside Docker, run the following from the repository root with the local database configured.
 
 ```bash
 cd backend
 alembic upgrade head
 ```
+
+### Optional AI setup
+
+Ollama is optional for launching Meetor. The console lesson Q&A demo uses it for semantic search in both answer modes. Each developer running that demo on their own workstation installs Ollama and downloads `bge-m3` once. Download `qwen3:4b` as well to test experimental local answers. For Groq answers or cloud summaries, set `GROQ_API_KEY` in the root `.env`. [Team setup and checks](docs/LLM.md#локальный-запуск-ии-для-команды)
 
 ## Development
 
