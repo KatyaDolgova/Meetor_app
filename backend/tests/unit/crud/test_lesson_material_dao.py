@@ -43,12 +43,43 @@ async def test_lesson_has_multiple_materials_and_pending_private_defaults(
     assert {material.id for material in materials} == {first.id, second.id, qa.id}
     assert first.status is LessonMaterialStatus.PENDING
     assert first.content is None
+    assert first.generation_progress is None
     assert first.is_public is False
     assert first.is_unpublished_by_owner is False
     assert qa.type is LessonMaterialType.QA
     assert qa.content == content
+    assert qa.generation_progress is None
     assert qa.is_public is True
     assert qa.is_unpublished_by_owner is True
+
+
+async def test_summary_generation_progress_is_separate_from_content(
+    store, db_session, material_lesson
+):
+    material = await store.lesson_material.add(
+        lesson_id=material_lesson.id,
+        creator_id=material_lesson.teacher_id,
+        type=LessonMaterialType.SUMMARY,
+    )
+    progress = {
+        "transcript_updated_at": "2026-12-19T12:00:00+00:00",
+        "total_parts": 2,
+        "completed_parts": [
+            {
+                "index": 0,
+                "model": "qwen/qwen3.8-27b",
+                "points": [{"text": "Первый тезис.", "segment": 1}],
+            }
+        ],
+        "pause_reason": "rate_limit",
+    }
+    material = await store.lesson_material.update(
+        material.id, generation_progress=progress
+    )
+    await db_session.refresh(material)
+
+    assert material.generation_progress == progress
+    assert material.content is None
 
 
 async def test_hide_is_unique_per_user_and_material(store, db_session, material_lesson):
