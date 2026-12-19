@@ -55,6 +55,12 @@ export type LessonSummaryJob = {
 	error: string | null;
 };
 
+export type LessonAnswer = {
+	answer: string | null;
+	citations: { segment: number; quote: string; start: number; end: number }[];
+	model: string;
+};
+
 // Должно совпадать с ALLOWED_EXTENSIONS и MAX_LESSON_UPLOAD_MB на бэкенде.
 export const LESSON_EXTENSIONS = ['.mp3', '.m4a', '.aac', '.wav', '.ogg', '.flac', '.webm', '.mp4'];
 export const MAX_LESSON_UPLOAD_MB = 500;
@@ -123,6 +129,20 @@ export const startSummaryJob = async (token: string, lessonId: string): Promise<
 	const res = await apiFetch(`/lessons/${lessonId}/summary/job`, {
 		method: 'POST',
 		headers: authHeaders(token),
+	});
+	if (!res.ok) throw new Error(await readError(res));
+	return res.json();
+};
+
+export const askLessonQuestion = async (
+	token: string,
+	lessonId: string,
+	question: string,
+): Promise<LessonAnswer> => {
+	const res = await apiFetch(`/lessons/${lessonId}/questions`, {
+		method: 'POST',
+		headers: authHeaders(token),
+		body: JSON.stringify({ question }),
 	});
 	if (!res.ok) throw new Error(await readError(res));
 	return res.json();

@@ -29,6 +29,7 @@ import { Input } from './ui/input';
 import { Button } from './ui/button';
 import { Progress } from './ui/progress';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './ui/tabs';
+import { LessonQuestion } from './LessonQuestion';
 import {
 	LeaveSharedLesson,
 	LessonContactPicker,
@@ -125,6 +126,10 @@ function formatTimecode(seconds: number): string {
 	const m = Math.floor((total % 3600) / 60);
 	const s = String(total % 60).padStart(2, '0');
 	return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
+}
+
+function openTranscriptSegment(segment: number) {
+	document.getElementById(`segment-${segment - 1}`)?.scrollIntoView({ block: 'center' });
 }
 
 const formatDate = (iso: string) =>
@@ -803,7 +808,7 @@ function LessonSummary({ token, lessonId }: { token: string; lessonId: string })
 								type='button'
 								className='cursor-pointer text-sm font-medium text-blue-700 underline dark:text-blue-300'
 								aria-label={`Перейти к реплике на ${formatTimecode(point.start)}`}
-								onClick={() => document.getElementById(`segment-${point.segment - 1}`)?.scrollIntoView({ block: 'center' })}
+								onClick={() => openTranscriptSegment(point.segment)}
 							>
 								{formatTimecode(point.start)}
 							</button>
@@ -1109,7 +1114,16 @@ function LessonStatusCard({
 				{status === 'DONE' && transcript && (
 					<>
 						{transcript.segments.length > 0 && (
-							<LessonSummary key={`${transcript.lesson_id}:${transcript.updated_at}`} token={token} lessonId={transcript.lesson_id} />
+							<>
+								<LessonSummary key={`${transcript.lesson_id}:${transcript.updated_at}`} token={token} lessonId={transcript.lesson_id} />
+								<LessonQuestion
+									key={`question:${transcript.lesson_id}:${transcript.updated_at}`}
+									token={token}
+									lessonId={transcript.lesson_id}
+									formatTimecode={formatTimecode}
+									onOpenCitation={openTranscriptSegment}
+								/>
+							</>
 						)}
 						<TranscriptView transcript={transcript} />
 					</>
