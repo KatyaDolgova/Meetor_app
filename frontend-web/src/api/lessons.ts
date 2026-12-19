@@ -44,12 +44,15 @@ export type Transcript = {
 	updated_at: string;
 };
 
-export type ShortLessonSummary = {
+export type LessonSummaryJob = {
+	id: string;
+	status: TranscriptStatus;
 	fallback_used: boolean;
 	points: { text: string; segment: number; start: number; end: number }[];
-	model: string;
-	input_tokens: number | null;
-	output_tokens: number | null;
+	completed_parts: number;
+	total_parts: number | null;
+	can_resume: boolean;
+	error: string | null;
 };
 
 // Должно совпадать с ALLOWED_EXTENSIONS и MAX_LESSON_UPLOAD_MB на бэкенде.
@@ -110,8 +113,14 @@ export const getTranscript = async (token: string, lessonId: string): Promise<Tr
 	return res.json();
 };
 
-export const createShortSummary = async (token: string, lessonId: string): Promise<ShortLessonSummary> => {
-	const res = await apiFetch(`/lessons/${lessonId}/summary`, {
+export const getSummaryJob = async (token: string, lessonId: string): Promise<LessonSummaryJob | null> => {
+	const res = await apiFetch(`/lessons/${lessonId}/summary/job`, { headers: authHeaders(token) });
+	if (!res.ok) throw new Error(await readError(res));
+	return res.json();
+};
+
+export const startSummaryJob = async (token: string, lessonId: string): Promise<LessonSummaryJob> => {
+	const res = await apiFetch(`/lessons/${lessonId}/summary/job`, {
 		method: 'POST',
 		headers: authHeaders(token),
 	});

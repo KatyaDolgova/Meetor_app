@@ -21,6 +21,7 @@ from src.schemas.lessons import (
     AddParticipantRequest,
     ContactSchema,
     LessonSchema,
+    LessonSummaryJobSchema,
     ModelOptionSchema,
     ParticipantSchema,
     RetryTranscriptionRequest,
@@ -222,6 +223,24 @@ async def create_short_summary(
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, message) from None
 
     return ShortSummaryResponse(**summary.model_dump(), fallback_used=fallback_used)
+
+
+@router.get("/{lesson_id}/summary/job", summary="Последний личный конспект урока")
+async def get_summary_job(
+    lesson_id: UUID,
+    user_id: int = Depends(get_any_user_id),
+    service: LessonService = Depends(),
+) -> LessonSummaryJobSchema | None:
+    return await service.get_summary_job(user_id=user_id, lesson_id=lesson_id)
+
+
+@router.post("/{lesson_id}/summary/job", summary="Запустить или продолжить конспект")
+async def start_summary_job(
+    lesson_id: UUID,
+    user_id: int = Depends(get_any_user_id),
+    service: LessonService = Depends(),
+) -> LessonSummaryJobSchema:
+    return await service.start_summary_job(user_id=user_id, lesson_id=lesson_id)
 
 
 @router.get(

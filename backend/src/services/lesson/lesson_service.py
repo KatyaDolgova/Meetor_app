@@ -4,7 +4,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from fastapi import Depends, UploadFile
+from fastapi import Depends, HTTPException, UploadFile, status
+from kombu.exceptions import OperationalError
 
 from src.config import settings
 from src.core.dependencies import get_store
@@ -22,15 +23,19 @@ from src.core.exceptions import (
 )
 from src.crud import Store
 from src.models import Lesson
+from src.models.enums.lesson_materials import LessonMaterialStatus, LessonMaterialType
 from src.models.enums.transcripts import TranscriptionModel, TranscriptStatus
+from src.models.lesson_material import LessonMaterial
 from src.schemas.lessons import (
     ContactSchema,
     LessonSchema,
+    LessonSummaryJobSchema,
     ModelOptionSchema,
     ParticipantSchema,
     TranscriptSchema,
 )
 from src.services.transcription.catalog import default_model, get_options
+from src.tasks.summarize_lesson import summarize_lesson_task
 from src.tasks.transcribe_lesson import transcribe_lesson_task
 
 ALLOWED_EXTENSIONS = {".mp3", ".m4a", ".aac", ".wav", ".ogg", ".flac", ".webm", ".mp4"}
@@ -197,6 +202,89 @@ class LessonService:
                 }
             )
         return result.model_copy(update={"error": None})
+
+    async def get_summary_job(
+        self, user_id: int, lesson_id: UUID
+    ) -> LessonSummaryJobSchema | None:
+        transcript = await self.get_transcript(user_id=user_id, lesson_id=lesson_id)
+        if transcript.status != TranscriptStatus.DONE:
+            return None
+        material = await self._store.lesson_material.find_summary_job(
+            lesson_id, user_id, transcript.updated_at.isoformat()
+        )
+        return self._summary_job_schema(material) if material else None
+
+    async def start_summary_job(
+        self, user_id: int, lesson_id: UUID
+    ) -> LessonSummaryJobSchema:
+        await self._get_visible_lesson(user_id, lesson_id)
+        materials = self._store.lesson_material
+        await materials.lock_lesson_for_summary(lesson_id)
+        transcript = await self.get_transcript(user_id=user_id, lesson_id=lesson_id)
+        if transcript.status != TranscriptStatus.DONE:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT, "Транскрипт урока ещё не готов."
+            )
+        if not any(segment.text.strip() for segment in transcript.segments):
+            raise ValidationException("В транскрипте нет текста для конспекта.")
+
+        version = transcript.updated_at.isoformat()
+        material = await materials.find_summary_job(lesson_id, user_id, version)
+        if material is None:
+            material = await materials.add(
+                lesson_id=lesson_id,
+                creator_id=user_id,
+                type=LessonMaterialType.SUMMARY,
+                generation_progress={"transcript_updated_at": version},
+            )
+        elif material.status is LessonMaterialStatus.FAILED:
+            material = await materials.update(
+                material.id, status=LessonMaterialStatus.PENDING, error=None
+            )
+        else:
+            return self._summary_job_schema(material)
+
+        await self._store.session.commit()
+        try:
+            await asyncio.to_thread(summarize_lesson_task.delay, str(material.id))
+        except OperationalError:
+            # Even on a lost broker response the worker may have claimed the job.
+            await materials.fail_pending_summary(
+                material.id,
+                "Не удалось поставить конспект в очередь. Попробуйте ещё раз.",
+            )
+            await self._store.session.refresh(material)
+        return self._summary_job_schema(material)
+
+    @staticmethod
+    def _summary_job_schema(material: LessonMaterial) -> LessonSummaryJobSchema:
+        progress = material.generation_progress or {}
+        parts = sorted(
+            progress.get("completed_parts", []), key=lambda part: part["index"]
+        )
+        points = (
+            material.content["points"]
+            if material.status is LessonMaterialStatus.DONE and material.content
+            else [point for part in parts for point in part["points"]]
+        )
+        fallback = settings.LLM_FALLBACK_MODEL
+        return LessonSummaryJobSchema(
+            id=material.id,
+            status=material.status,
+            points=points,
+            completed_parts=len(parts),
+            total_parts=progress.get("total_parts"),
+            fallback_used=bool(
+                fallback
+                and fallback != settings.LLM_MODEL
+                and (
+                    material.model_name == fallback
+                    or any(part["model"] == fallback for part in parts)
+                )
+            ),
+            can_resume=material.status is LessonMaterialStatus.FAILED,
+            error=material.error,
+        )
 
     async def list_contacts(self, user_id: int) -> list[ContactSchema]:
         """С кем пользователь может поделиться уроком."""

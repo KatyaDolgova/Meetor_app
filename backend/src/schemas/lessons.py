@@ -3,6 +3,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
+from src.models.enums.lesson_materials import LessonMaterialStatus
 from src.models.enums.transcripts import TranscriptionModel, TranscriptStatus
 
 
@@ -52,6 +53,24 @@ class SegmentSchema(BaseModel):
     end: float
     text: str
     speaker: str | None = None
+
+
+class LessonSummaryPointSchema(BaseModel):
+    text: str
+    segment: int
+    start: float
+    end: float
+
+
+class LessonSummaryJobSchema(BaseModel):
+    id: UUID
+    status: LessonMaterialStatus
+    points: list[LessonSummaryPointSchema]
+    completed_parts: int
+    total_parts: int | None
+    fallback_used: bool
+    can_resume: bool
+    error: str | None
 
 
 class TranscriptSchema(BaseModel):

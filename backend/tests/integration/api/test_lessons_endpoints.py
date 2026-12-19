@@ -8,8 +8,10 @@ from main import app
 from src.api import lessons
 from src.config import settings
 from src.core.dependencies import get_any_user_id
+from src.models.enums.lesson_materials import LessonMaterialStatus, LessonMaterialType
 from src.models.enums.transcripts import TranscriptStatus
 from src.services.llm.base import LLMError, LLMResult
+from src.tasks.summarize_lesson import summarize_lesson_task
 from src.tasks.transcribe_lesson import transcribe_lesson_task
 from tests.fake_llm import FakeLLMClient
 
@@ -43,6 +45,81 @@ async def summary_lesson(store, specialist_id):
     )
     await store.session.commit()
     return lesson.id
+
+
+def test_start_summary_job_reuses_existing_job(
+    authed_specialist, summary_lesson, monkeypatch
+):
+    queued = []
+    monkeypatch.setattr(summarize_lesson_task, "delay", queued.append)
+    url = f"/lessons/{summary_lesson}/summary/job"
+
+    assert authed_specialist.get(url).json() is None
+    started = authed_specialist.post(url)
+    assert started.status_code == 200
+    job = started.json()
+    assert job["status"] == "PENDING"
+    assert authed_specialist.post(url).json() == job
+    assert authed_specialist.get(url).json() == job
+    assert queued == [job["id"]]
+
+
+@pytest_asyncio.fixture
+async def paused_summary(store, summary_lesson, specialist_id):
+    transcript = await store.lesson_transcript.find_one_or_none(
+        lesson_id=summary_lesson
+    )
+    material = await store.lesson_material.add(
+        lesson_id=summary_lesson,
+        creator_id=specialist_id,
+        type=LessonMaterialType.SUMMARY,
+        status=LessonMaterialStatus.FAILED,
+        error="Лимит Groq исчерпан.",
+        generation_progress={
+            "transcript_updated_at": transcript.updated_at.isoformat(),
+            "total_parts": 2,
+            "completed_parts": [
+                {
+                    "index": 0,
+                    "model": "primary",
+                    "points": [
+                        {"text": "Тема урока.", "segment": 1, "start": 5, "end": 8}
+                    ],
+                }
+            ],
+        },
+    )
+    await store.session.commit()
+    return material.id
+
+
+def test_resume_summary_job_keeps_completed_parts(
+    authed_specialist, summary_lesson, paused_summary, monkeypatch
+):
+    queued = []
+    monkeypatch.setattr(summarize_lesson_task, "delay", queued.append)
+    url = f"/lessons/{summary_lesson}/summary/job"
+
+    paused = authed_specialist.get(url).json()
+    assert paused["can_resume"] is True
+    assert paused["completed_parts"] == 1
+    assert paused["total_parts"] == 2
+    assert paused["points"][0]["start"] == 5
+
+    resumed = authed_specialist.post(url).json()
+    assert resumed["id"] == str(paused_summary)
+    assert resumed["status"] == "PENDING"
+    assert resumed["error"] is None
+    assert resumed["points"] == paused["points"]
+    assert queued == [str(paused_summary)]
+
+
+def test_summary_job_hides_inaccessible_lesson(
+    authed_client, summary_lesson, paused_summary
+):
+    url = f"/lessons/{summary_lesson}/summary/job"
+    assert authed_client.get(url).status_code == 404
+    assert authed_client.post(url).status_code == 404
 
 
 def test_create_summary_returns_original_timestamps(
