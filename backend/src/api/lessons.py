@@ -1,10 +1,22 @@
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    UploadFile,
+    status,
+)
+from starlette.concurrency import run_in_threadpool
 
+from src.config import settings
 from src.core.dependencies import get_any_user_id
-from src.models.enums.transcripts import TranscriptionModel
+from src.core.exceptions import ValidationException
+from src.models.enums.transcripts import TranscriptionModel, TranscriptStatus
 from src.schemas.lessons import (
     AddParticipantRequest,
     ContactSchema,
@@ -15,6 +27,9 @@ from src.schemas.lessons import (
     TranscriptSchema,
 )
 from src.services.lesson import LessonService
+from src.services.lesson.summary import ShortLessonSummary, summarize_short_transcript
+from src.services.llm.base import LLMError
+from src.services.llm.factory import get_llm_client
 
 router = APIRouter(tags=["Lessons"])
 
@@ -145,6 +160,68 @@ async def get_transcript(
     service: LessonService = Depends(),
 ) -> TranscriptSchema:
     return await service.get_transcript(user_id=user_id, lesson_id=lesson_id)
+
+
+class ShortSummaryResponse(ShortLessonSummary):
+    fallback_used: bool
+
+
+@router.post("/{lesson_id}/summary", summary="Конспект короткого урока")
+async def create_short_summary(
+    lesson_id: UUID,
+    user_id: int = Depends(get_any_user_id),
+    service: LessonService = Depends(),
+) -> ShortSummaryResponse:
+    transcript = await service.get_transcript(user_id=user_id, lesson_id=lesson_id)
+    if transcript.status != TranscriptStatus.DONE:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Транскрипт урока ещё не готов.")
+
+    try:
+        client = get_llm_client()
+    except ValueError:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "Клиент Groq не настроен."
+        ) from None
+
+    fallback_used = False
+    try:
+        try:
+            summary = await run_in_threadpool(
+                summarize_short_transcript, transcript, client
+            )
+        except LLMError as exc:
+            fallback_model = settings.LLM_FALLBACK_MODEL
+            if (
+                exc.status_code != status.HTTP_429_TOO_MANY_REQUESTS
+                or not fallback_model
+                or fallback_model == settings.LLM_MODEL
+            ):
+                raise
+            fallback_used = True
+            summary = await run_in_threadpool(
+                summarize_short_transcript,
+                transcript,
+                get_llm_client(model=fallback_model),
+            )
+    except ValueError as exc:
+        raise ValidationException(str(exc)) from None
+    except LLMError as exc:
+        message = str(exc)
+        if exc.status_code == status.HTTP_429_TOO_MANY_REQUESTS:
+            message = (
+                "Основная и запасная модели Groq исчерпали лимит. Повторите попытку позже."
+                if fallback_used
+                else "Лимит Groq исчерпан. Повторите попытку позже."
+            )
+            raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, message) from None
+        if fallback_used:
+            message = (
+                "Основная модель исчерпала лимит. Запасная модель завершилась ошибкой. "
+                f"{message}"
+            )
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, message) from None
+
+    return ShortSummaryResponse(**summary.model_dump(), fallback_used=fallback_used)
 
 
 @router.get(

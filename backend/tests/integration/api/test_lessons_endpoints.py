@@ -2,11 +2,16 @@ import uuid
 from pathlib import Path
 
 import pytest
+import pytest_asyncio
 
 from main import app
+from src.api import lessons
 from src.config import settings
 from src.core.dependencies import get_any_user_id
+from src.models.enums.transcripts import TranscriptStatus
+from src.services.llm.base import LLMError, LLMResult
 from src.tasks.transcribe_lesson import transcribe_lesson_task
+from tests.fake_llm import FakeLLMClient
 
 
 @pytest.fixture(autouse=True)
@@ -24,6 +29,82 @@ def _upload(client, name="lesson.mp3", content=b"fake-audio", title="Урок 1"
         data={"title": title, **extra},
         files={"file": (name, content, "audio/mpeg")},
     )
+
+
+@pytest_asyncio.fixture
+async def summary_lesson(store, specialist_id):
+    lesson = await store.lesson.add(
+        teacher_id=specialist_id, title="Урок для конспекта"
+    )
+    await store.lesson_transcript.add(
+        lesson_id=lesson.id,
+        status=TranscriptStatus.DONE,
+        segments=[{"start": 5, "end": 8, "text": "Тема урока."}],
+    )
+    await store.session.commit()
+    return lesson.id
+
+
+def test_create_summary_returns_original_timestamps(
+    authed_specialist, summary_lesson, monkeypatch
+):
+    llm = FakeLLMClient(
+        [LLMResult('{"points":[{"text":"Тема урока.","segment":1}]}', "fake")]
+    )
+    monkeypatch.setattr(lessons, "get_llm_client", lambda: llm)
+
+    response = authed_specialist.post(f"/lessons/{summary_lesson}/summary")
+
+    assert response.status_code == 200
+    assert response.json()["fallback_used"] is False
+    assert response.json()["points"] == [
+        {"text": "Тема урока.", "segment": 1, "start": 5.0, "end": 8.0}
+    ]
+    assert len(llm.calls) == 1
+
+
+@pytest.mark.parametrize("backup_limited", [False, True])
+def test_create_summary_tries_backup_on_rate_limit(
+    authed_specialist, summary_lesson, monkeypatch, backup_limited
+):
+    monkeypatch.setattr(settings, "LLM_MODEL", "primary")
+    monkeypatch.setattr(settings, "LLM_FALLBACK_MODEL", "backup")
+    limited = LLMError("Лимит исчерпан.", status_code=429)
+    primary = FakeLLMClient([limited])
+    backup = FakeLLMClient(
+        [
+            limited
+            if backup_limited
+            else LLMResult('{"points":[{"text":"Тема урока.","segment":1}]}', "backup")
+        ]
+    )
+
+    def get_client(*, model=None):
+        assert model in (None, "backup")
+        return backup if model else primary
+
+    monkeypatch.setattr(lessons, "get_llm_client", get_client)
+
+    response = authed_specialist.post(f"/lessons/{summary_lesson}/summary")
+
+    assert len(primary.calls) == 1
+    assert backup.calls == primary.calls
+    if backup_limited:
+        assert response.status_code == 429
+        assert "Основная и запасная" in response.json()["detail"]
+    else:
+        assert response.status_code == 200
+        assert response.json()["fallback_used"] is True
+        assert response.json()["model"] == "backup"
+
+
+def test_create_summary_requires_ready_transcript(authed_specialist):
+    lesson_id = _upload(authed_specialist).json()["id"]
+    assert authed_specialist.post(f"/lessons/{lesson_id}/summary").status_code == 409
+
+
+def test_create_summary_hides_inaccessible_lesson(authed_client, summary_lesson):
+    assert authed_client.post(f"/lessons/{summary_lesson}/summary").status_code == 404
 
 
 def test_upload_creates_lesson_and_queues_transcription(

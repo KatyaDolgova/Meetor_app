@@ -44,6 +44,14 @@ export type Transcript = {
 	updated_at: string;
 };
 
+export type ShortLessonSummary = {
+	fallback_used: boolean;
+	points: { text: string; segment: number; start: number; end: number }[];
+	model: string;
+	input_tokens: number | null;
+	output_tokens: number | null;
+};
+
 // Должно совпадать с ALLOWED_EXTENSIONS и MAX_LESSON_UPLOAD_MB на бэкенде.
 export const LESSON_EXTENSIONS = ['.mp3', '.m4a', '.aac', '.wav', '.ogg', '.flac', '.webm', '.mp4'];
 export const MAX_LESSON_UPLOAD_MB = 500;
@@ -96,6 +104,15 @@ export const getLesson = async (token: string, lessonId: string): Promise<Lesson
 
 export const getTranscript = async (token: string, lessonId: string): Promise<Transcript> => {
 	const res = await apiFetch(`/lessons/${lessonId}/transcript`, {
+		headers: authHeaders(token),
+	});
+	if (!res.ok) throw new Error(await readError(res));
+	return res.json();
+};
+
+export const createShortSummary = async (token: string, lessonId: string): Promise<ShortLessonSummary> => {
+	const res = await apiFetch(`/lessons/${lessonId}/summary`, {
+		method: 'POST',
 		headers: authHeaders(token),
 	});
 	if (!res.ok) throw new Error(await readError(res));

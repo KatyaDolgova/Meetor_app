@@ -42,6 +42,7 @@ import {
 	LESSON_EXTENSIONS,
 	MAX_LESSON_UPLOAD_MB,
 	UNSUPPORTED_FORMAT_MESSAGE,
+	createShortSummary,
 	getLesson,
 	getLessonModels,
 	getTranscript,
@@ -52,6 +53,7 @@ import {
 	type Lesson,
 	type LessonScope,
 	type ModelOption,
+	type ShortLessonSummary,
 	type Transcript,
 	type TranscriptStatus,
 	type TranscriptionModel,
@@ -386,6 +388,7 @@ export default function Lessons() {
 					Все записи
 				</Button>
 				<LessonStatusCard
+					token={token}
 					lesson={currentLesson}
 					transcript={transcript?.lesson_id === lessonId ? transcript : null}
 					pollError={pollError}
@@ -712,6 +715,58 @@ function Highlighted({ text, needle }: { text: string; needle: string }) {
 	return <>{parts}</>;
 }
 
+function LessonSummary({ token, lessonId }: { token: string; lessonId: string }) {
+	const [summary, setSummary] = useState<ShortLessonSummary | null>(null);
+	const [pending, setPending] = useState(false);
+	const [error, setError] = useState('');
+
+	async function generate() {
+		setPending(true);
+		setError('');
+		try {
+			setSummary(await createShortSummary(token, lessonId));
+		} catch (err) {
+			setError(err instanceof Error ? err.message : 'Не удалось создать конспект.');
+		} finally {
+			setPending(false);
+		}
+	}
+
+	return (
+		<section className='space-y-3 rounded-lg border p-4 dark:border-gray-700' aria-busy={pending}>
+			<h3 className='font-semibold'>Конспект урока</h3>
+			<p className='text-sm text-gray-600 dark:text-gray-300'>Для коротких уроков. Текст расшифровки будет отправлен в Groq.</p>
+			<Button type='button' onClick={generate} disabled={pending}>
+				{pending ? 'Готовим конспект…' : summary ? 'Создать заново' : 'Сделать конспект'}
+			</Button>
+			{error && <p role='alert' className='text-sm text-red-700 dark:text-red-300'>{error}</p>}
+			{error && summary && <p className='text-sm text-gray-600 dark:text-gray-300'>Ниже показан предыдущий конспект.</p>}
+			{summary?.fallback_used && (
+				<p role='status' className='text-sm text-gray-700 dark:text-gray-300'>
+					Основная модель исчерпала лимит. Конспект подготовила запасная модель {summary.model}.
+				</p>
+			)}
+			{summary && (
+				<ul className='space-y-3 pt-2'>
+					{summary.points.map((point, index) => (
+						<li key={index} className='flex items-start gap-3'>
+							<button
+								type='button'
+								className='cursor-pointer text-sm font-medium text-blue-700 underline dark:text-blue-300'
+								aria-label={`Перейти к реплике на ${formatTimecode(point.start)}`}
+								onClick={() => document.getElementById(`segment-${point.segment - 1}`)?.scrollIntoView({ block: 'center' })}
+							>
+								{formatTimecode(point.start)}
+							</button>
+							<p>{point.text}</p>
+						</li>
+					))}
+				</ul>
+			)}
+		</section>
+	);
+}
+
 function TranscriptView({ transcript }: { transcript: Transcript }) {
 	const [copied, setCopied] = useState<'plain' | 'timed' | 'error' | null>(null);
 	const [query, setQuery] = useState('');
@@ -903,6 +958,7 @@ function TranscriptView({ transcript }: { transcript: Transcript }) {
 }
 
 function LessonStatusCard({
+	token,
 	lesson,
 	transcript,
 	pollError,
@@ -916,6 +972,7 @@ function LessonStatusCard({
 	retryError,
 	sharing,
 }: {
+	token: string;
 	lesson: Lesson | null;
 	transcript: Transcript | null;
 	pollError: string;
@@ -999,7 +1056,14 @@ function LessonStatusCard({
 
 				{sharing}
 
-				{status === 'DONE' && transcript && <TranscriptView transcript={transcript} />}
+				{status === 'DONE' && transcript && (
+					<>
+						{transcript.segments.length > 0 && (
+							<LessonSummary key={`${transcript.lesson_id}:${transcript.updated_at}`} token={token} lessonId={transcript.lesson_id} />
+						)}
+						<TranscriptView transcript={transcript} />
+					</>
+				)}
 
 				{isOwner && status === 'FAILED' && (
 					<div className='space-y-4'>
