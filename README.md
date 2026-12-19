@@ -73,7 +73,13 @@ alembic upgrade head
 
 ### Optional AI setup
 
-Ollama is optional for launching Meetor. The console lesson Q&A demo uses it for semantic search in both answer modes. Each developer running that demo on their own workstation installs Ollama and downloads `bge-m3` once. Download `qwen3:4b` as well to test experimental local answers. For Groq answers or cloud summaries, set `GROQ_API_KEY` in the root `.env`. [Team setup and checks](docs/LLM.md#локальный-запуск-ии-для-команды)
+Start Meetor with the optional AI profile to run Ollama in Docker and prepare the `bge-m3` search model automatically:
+
+```bash
+docker compose --profile ai up -d --build
+```
+
+The Docker volume keeps the model between runs. For Groq answers or cloud summaries, set `GROQ_API_KEY` in the root `.env`. [Team setup, readiness checks, and experimental local answers](docs/LLM.md#локальный-запуск-ии-для-команды)
 
 ## Development
 

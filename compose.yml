@@ -95,6 +95,29 @@ services:
             redis:
                 condition: service_healthy
 
+    ollama:
+        image: ollama/ollama:latest
+        profiles: ['ai']
+        restart: unless-stopped
+        volumes:
+            - ollama_models:/root/.ollama
+        healthcheck:
+            test: ['CMD', 'ollama', 'list']
+            interval: 5s
+            timeout: 5s
+            retries: 10
+
+    ollama-models:
+        image: ollama/ollama:latest
+        profiles: ['ai']
+        depends_on:
+            ollama:
+                condition: service_healthy
+        environment:
+            OLLAMA_HOST: http://ollama:11434
+        entrypoint: ['/bin/sh', '-c']
+        command: ['ollama show bge-m3 >/dev/null 2>&1 || ollama pull bge-m3']
+
     redis:
         image: redis:alpine
         container_name: redis-prod
@@ -147,3 +170,4 @@ volumes:
     simul_redis_data:
     frontend_node_modules:
     whisper_models:
+    ollama_models:

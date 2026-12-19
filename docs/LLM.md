@@ -190,32 +190,26 @@ docker compose exec backend python demo_lesson_summary.py UUID_УРОКА ID_П�
 
 ## Локальный запуск ИИ для команды
 
-1. Запустите Meetor из корня репозитория по [инструкции в README](../README.md#getting-started). Для обычной разработки UI и API Ollama не требуется.
-2. Для консольных вопросов по уроку установите Ollama на компьютер, где запускаете Docker Desktop. На Windows после установки откройте новый PowerShell. [Установка Ollama](https://ollama.com/download) · [Инструкция для Windows](https://docs.ollama.com/windows)
-3. Один раз загрузите модель поиска. Для экспериментального локального ответа дополнительно загрузите генеративную модель. Git и сборка Meetor эти файлы не скачивают.
+Для обычной разработки UI и API используйте [инструкцию в README](../README.md#getting-started). Для вопросов по уроку запустите Meetor с профилем ИИ из корня репозитория:
 
 ```powershell
-ollama pull bge-m3
-# Только для проверки локальных ответов
-ollama pull qwen3:4b
-ollama list
+docker compose --profile ai up -d --build
+docker compose --profile ai logs -f ollama-models
 ```
+
+При первом запуске Docker скачает официальный образ Ollama, а сервис `ollama-models` дождётся готовности Ollama и загрузит `bge-m3`. Модель сохраняется в именованном томе Docker. При наличии модели шаг подготовки завершится без повторной загрузки. Готовность можно проверить командой `docker compose --profile ai ps -a ollama-models`: статус `Exited (0)` означает, что подготовка завершена. Из контейнера бэкенда указывайте `--ollama-url http://ollama:11434`. [Официальный образ Ollama](https://docs.ollama.com/docker)
 
 | Сценарий | Что настроить |
 |---|---|
-| Конспект через Groq в приложении | `GROQ_API_KEY` в корневом `.env`, запущенный `summary-worker`. |
-| Консольный вопрос, ответ через Groq | Ollama с `bge-m3` для поиска и `GROQ_API_KEY` для ответа. |
-| Консольный вопрос, ответ через Ollama | Ollama с `bge-m3` и `qwen3:4b`. Ключ Groq для этого режима не требуется. |
+| Конспект через Groq в приложении | `GROQ_API_KEY` в корневом `.env` и запущенный `summary-worker`. |
+| Консольный вопрос, ответ через Groq | Профиль `ai` для поиска через `bge-m3` и `GROQ_API_KEY` для ответа. |
+| Консольный вопрос, экспериментальный ответ через Ollama | Профиль `ai` и дополнительно `docker compose exec ollama ollama pull qwen3:4b`. Ключ Groq не требуется. |
 
-Если ключ Groq добавлен после запуска контейнеров, пересоздайте соответствующие сервисы из корня проекта командой `docker compose up -d --force-recreate backend summary-worker`.
+Если ключ Groq добавлен после запуска контейнеров, пересоздайте соответствующие сервисы командой `docker compose up -d --force-recreate backend summary-worker`.
 
-С Windows запрос к Ollama идёт на `http://localhost:11434`. Из контейнера Docker Desktop укажите `--ollama-url http://host.docker.internal:11434`. Команда ниже проверяет доступность до запуска вопросов. [Сеть Docker Desktop](https://docs.docker.com/desktop/features/networking/)
+Если Ollama уже установлена на компьютере с Docker Desktop, можно использовать её вместо контейнера. Для этого запустите Meetor обычным способом, скачайте `bge-m3` командой `ollama pull bge-m3` и передайте скрипту `--ollama-url http://host.docker.internal:11434`. [Сеть Docker Desktop](https://docs.docker.com/desktop/features/networking/)
 
-```powershell
-docker compose exec -T backend python -c "from urllib.request import urlopen; print(urlopen('http://host.docker.internal:11434/api/version', timeout=5).read().decode())"
-```
-
-Затем возьмите готовую расшифровку тестового урока, к которому у вашего пользователя есть доступ, и запустите [консольную команду AI-20](#сквозной-запуск-ai-20). Для проверки локального ответа добавьте `--provider ollama`. Переключатель в интерфейсе пока в плане.
+Далее возьмите готовую расшифровку тестового урока, к которому у вашего пользователя есть доступ, и запустите [консольную команду AI-20](#сквозной-запуск-ai-20). Для проверки локального ответа добавьте `--provider ollama`. Переключатель в интерфейсе пока в плане.
 
 ## 11. Первый замер локального поиска (AI-20)
 
@@ -241,10 +235,10 @@ docker compose exec -T backend python -c "from urllib.request import urlopen; pr
 
 ### Сквозной запуск AI-20
 
-Для прогона на сохранённом уроке возьмите UUID урока, ID автора или участника с доступом и тестовый вопрос. На Windows с запущенной Ollama и контейнером Meetor выполните из корня проекта:
+Для прогона на сохранённом уроке возьмите UUID урока, ID автора или участника с доступом и тестовый вопрос. При запуске с профилем ИИ выполните из корня проекта:
 
 ```powershell
-docker compose exec -T backend python demo_lesson_retrieval.py UUID_УРОКА ID_ПОЛЬЗОВАТЕЛЯ "Какие объединения перечислил лектор?" --ollama-url http://host.docker.internal:11434
+docker compose exec -T backend python demo_lesson_retrieval.py UUID_УРОКА ID_ПОЛЬЗОВАТЕЛЯ "Какие объединения перечислил лектор?" --ollama-url http://ollama:11434
 ```
 
 Скрипт читает транскрипт через проверку доступа в сервисе уроков. Ollama вычисляет эмбеддинги в рамках одного запуска, затем сервис отбирает до трёх совпадений и добавляет следующие реплики в пределах символьного бюджета. Groq получает вопрос и только выбранный текст. Сервер проверяет цитаты по переданным фрагментам и подставляет исходные таймкоды. При недостатке сведений JSON содержит `answer: null` и пустой список цитат.
@@ -264,7 +258,7 @@ docker compose exec -T backend python demo_lesson_retrieval.py UUID_УРОКА I
 В консольной команде можно явно указать `--provider groq` или `--provider ollama`. По умолчанию используется Groq. Для локального ответа загрузите `qwen3:4b` в тот же экземпляр Ollama, где находится `bge-m3`. Пример запуска из корня проекта:
 
 ```powershell
-docker compose exec -T backend python demo_lesson_retrieval.py UUID_УРОКА ID_ПОЛЬЗОВАТЕЛЯ "Какие объединения перечислил лектор?" --ollama-url http://host.docker.internal:11434 --provider ollama
+docker compose exec -T backend python demo_lesson_retrieval.py UUID_УРОКА ID_ПОЛЬЗОВАТЕЛЯ "Какие объединения перечислил лектор?" --ollama-url http://ollama:11434 --provider ollama
 ```
 
 В обоих режимах поиск делает `bge-m3`. Выбранный генеративный клиент получает одинаковые данные, а ответ и цитаты проверяет общий сервис. Для локального [Chat API](https://docs.ollama.com/api/chat) в параметр `format` передаётся JSON-схема той же модели данных, которой сервис проверяет ответ. При ошибке команда завершает текущий запуск. Для повтора в другом режиме передайте другой `--provider`. Выбор в приложении и его сохранение относятся к AI-21 и AI-22.
