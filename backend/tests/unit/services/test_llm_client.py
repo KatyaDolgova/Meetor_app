@@ -5,10 +5,58 @@ import pytest
 from pydantic import SecretStr
 
 from src.config import settings
-from src.services.llm import groq
+from src.services.lesson.question_answering import ModelLessonAnswer
+from src.services.llm import groq, ollama
 from src.services.llm.base import LLMError, LLMResult
 from src.services.llm.factory import get_llm_client
 from tests.fake_llm import FakeLLMClient
+
+
+def test_ollama_client_uses_local_json_chat_without_groq_key(monkeypatch):
+    monkeypatch.setattr(settings, "GROQ_API_KEY", None)
+    schema = ModelLessonAnswer.model_json_schema()
+    llm = get_llm_client(ollama_url="http://ollama.test:11434/", response_schema=schema)
+
+    def handle_request(request):
+        assert str(request.url) == "http://ollama.test:11434/api/chat"
+        assert "Authorization" not in request.headers
+        assert json.loads(request.content) == {
+            "model": "qwen3:4b",
+            "messages": [
+                {"role": "system", "content": "Ответь по тексту."},
+                {"role": "user", "content": "Текст урока."},
+            ],
+            "stream": False,
+            "format": schema,
+            "think": False,
+        }
+        return httpx.Response(
+            200,
+            json={
+                "model": "qwen3:4b",
+                "message": {"content": '{"answer": null}'},
+                "prompt_eval_count": 15,
+                "eval_count": 7,
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handle_request)) as http_client:
+        monkeypatch.setattr(ollama, "post", http_client.post)
+        assert llm.generate("Ответь по тексту.", "Текст урока.") == LLMResult(
+            '{"answer": null}', "qwen3:4b", 15, 7
+        )
+
+
+def test_ollama_client_reports_http_failure(monkeypatch):
+    llm = get_llm_client(ollama_url="http://ollama.test:11434")
+    with httpx.Client(
+        transport=httpx.MockTransport(lambda request: httpx.Response(503))
+    ) as http_client:
+        monkeypatch.setattr(ollama, "post", http_client.post)
+        with pytest.raises(LLMError, match="Ollama.*503") as exc:
+            llm.generate("Ответь по тексту.", "Текст урока.")
+
+    assert exc.value.status_code == 503
 
 
 @pytest.fixture

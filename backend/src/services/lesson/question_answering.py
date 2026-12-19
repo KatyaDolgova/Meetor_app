@@ -33,7 +33,7 @@ class _ModelCitation(BaseModel):
     quote: _NonEmptyText
 
 
-class _ModelAnswer(BaseModel):
+class ModelLessonAnswer(BaseModel):
     answer: _NonEmptyText | None
     citations: list[_ModelCitation]
 
@@ -77,7 +77,7 @@ def answer_lesson_question(
     context = retrieve_passages(question, passages, embed, budget)
     result = client.generate(_INSTRUCTION, prefix + encode_passages(context) + "}")
     try:
-        parsed = _ModelAnswer.model_validate_json(result.text)
+        parsed = ModelLessonAnswer.model_validate_json(result.text)
     except ValidationError as exc:
         raise ValueError("Модель вернула ответ в неожиданном формате.") from exc
     if (parsed.answer is None) == bool(parsed.citations):
