@@ -3,7 +3,7 @@ from src.services.llm.base import LLMClient
 from src.services.llm.groq import GroqLLMClient
 
 
-def get_llm_client() -> LLMClient:
+def get_llm_client(*, model: str | None = None) -> LLMClient:
     if settings.LLM_BACKEND != "groq":
         raise ValueError(f"Неизвестный LLM_BACKEND: {settings.LLM_BACKEND}")
 
@@ -13,7 +13,7 @@ def get_llm_client() -> LLMClient:
 
     return GroqLLMClient(
         base_url=settings.LLM_BASE_URL,
-        model=settings.LLM_MODEL,
+        model=model if model is not None else settings.LLM_MODEL,
         api_key=api_key.get_secret_value(),
         timeout=settings.LLM_TIMEOUT_SECONDS,
     )
