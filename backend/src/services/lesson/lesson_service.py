@@ -6,8 +6,11 @@ from uuid import UUID, uuid4
 
 from fastapi import Depends, HTTPException, UploadFile, status
 from kombu.exceptions import OperationalError
+from redis.exceptions import RedisError
+from starlette.concurrency import run_in_threadpool
 
 from src.config import settings
+from src.core.db.redis_cache import RedisCache
 from src.core.dependencies import get_store
 from src.core.exceptions import (
     AudioFileMissingError,
@@ -34,12 +37,27 @@ from src.schemas.lessons import (
     ParticipantSchema,
     TranscriptSchema,
 )
+from src.services.embeddings import OllamaEmbeddings
+from src.services.lesson.question_answering import (
+    AnswerValidationError,
+    LessonAnswer,
+    answer_lesson_question,
+)
+from src.services.llm.base import LLMError
+from src.services.llm.factory import get_llm_client
 from src.services.transcription.catalog import default_model, get_options
 from src.tasks.summarize_lesson import summarize_lesson_task
 from src.tasks.transcribe_lesson import transcribe_lesson_task
 
 ALLOWED_EXTENSIONS = {".mp3", ".m4a", ".aac", ".wav", ".ogg", ".flac", ".webm", ".mp4"}
 UPLOAD_CHUNK_BYTES = 1024 * 1024
+QUESTION_RATE_LIMIT = 5
+QUESTION_RATE_WINDOW_SECONDS = 60
+_TAKE_QUESTION_SLOT = """
+local count = redis.call('INCR', KEYS[1])
+if count == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
+return {count, redis.call('TTL', KEYS[1])}
+"""
 
 
 class LessonService:
@@ -202,6 +220,73 @@ class LessonService:
                 }
             )
         return result.model_copy(update={"error": None})
+
+    async def ask_question(
+        self, user_id: int, lesson_id: UUID, question: str, cache: RedisCache | None
+    ) -> LessonAnswer:
+        transcript = await self.get_transcript(user_id=user_id, lesson_id=lesson_id)
+        if transcript.status != TranscriptStatus.DONE:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT, "Транскрипт урока ещё не готов."
+            )
+
+        try:
+            if cache is None:
+                raise RedisError("Redis cache is unavailable")
+            count, ttl = await cache.redis.eval(
+                _TAKE_QUESTION_SLOT,
+                1,
+                f"lesson-questions:rate:{user_id}",
+                QUESTION_RATE_WINDOW_SECONDS,
+            )
+        except RedisError:
+            raise HTTPException(
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+                "Сервис вопросов временно недоступен.",
+            ) from None
+        if count > QUESTION_RATE_LIMIT:
+            raise HTTPException(
+                status.HTTP_429_TOO_MANY_REQUESTS,
+                "Можно задать до пяти вопросов в минуту. Повторите попытку позже.",
+                headers={"Retry-After": str(max(1, ttl))},
+            )
+
+        try:
+            client = get_llm_client()
+        except ValueError:
+            raise HTTPException(
+                status.HTTP_503_SERVICE_UNAVAILABLE, "Клиент Groq не настроен."
+            ) from None
+        embeddings = OllamaEmbeddings(settings.OLLAMA_BASE_URL, "bge-m3")
+
+        def embed(texts: list[str]) -> list[list[float]]:
+            try:
+                return embeddings(texts)
+            except ValueError:
+                raise HTTPException(
+                    status.HTTP_503_SERVICE_UNAVAILABLE,
+                    "Ollama недоступна для поиска по уроку.",
+                ) from None
+
+        try:
+            return await run_in_threadpool(
+                answer_lesson_question, transcript, question, embed, client
+            )
+        except (LLMError, AnswerValidationError) as exc:
+            if (
+                isinstance(exc, LLMError)
+                and exc.status_code == status.HTTP_429_TOO_MANY_REQUESTS
+            ):
+                raise HTTPException(
+                    status.HTTP_429_TOO_MANY_REQUESTS,
+                    "Квота Groq исчерпана. Повторите попытку позже.",
+                ) from None
+            raise HTTPException(
+                status.HTTP_502_BAD_GATEWAY,
+                "Не удалось получить проверенный ответ Groq.",
+            ) from None
+        except ValueError as exc:
+            raise ValidationException(str(exc)) from None
 
     async def get_summary_job(
         self, user_id: int, lesson_id: UUID

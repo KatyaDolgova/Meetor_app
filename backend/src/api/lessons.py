@@ -14,12 +14,14 @@ from fastapi import (
 from starlette.concurrency import run_in_threadpool
 
 from src.config import settings
+from src.core.db.redis_cache import RedisCache, get_cache
 from src.core.dependencies import get_any_user_id
 from src.core.exceptions import ValidationException
 from src.models.enums.transcripts import TranscriptionModel, TranscriptStatus
 from src.schemas.lessons import (
     AddParticipantRequest,
     ContactSchema,
+    LessonQuestionRequest,
     LessonSchema,
     LessonSummaryJobSchema,
     ModelOptionSchema,
@@ -28,6 +30,7 @@ from src.schemas.lessons import (
     TranscriptSchema,
 )
 from src.services.lesson import LessonService
+from src.services.lesson.question_answering import LessonAnswer
 from src.services.lesson.summary import ShortLessonSummary, summarize_short_transcript
 from src.services.llm.base import LLMError
 from src.services.llm.factory import get_llm_client
@@ -223,6 +226,17 @@ async def create_short_summary(
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, message) from None
 
     return ShortSummaryResponse(**summary.model_dump(), fallback_used=fallback_used)
+
+
+@router.post("/{lesson_id}/questions", summary="Задать вопрос по расшифровке урока")
+async def ask_lesson_question(
+    lesson_id: UUID,
+    request: LessonQuestionRequest,
+    user_id: int = Depends(get_any_user_id),
+    service: LessonService = Depends(),
+    cache: RedisCache | None = Depends(get_cache),
+) -> LessonAnswer:
+    return await service.ask_question(user_id, lesson_id, request.question, cache)
 
 
 @router.get("/{lesson_id}/summary/job", summary="Последний личный конспект урока")

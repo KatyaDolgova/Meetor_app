@@ -1,5 +1,6 @@
 import uuid
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
 import pytest_asyncio
@@ -7,9 +8,11 @@ import pytest_asyncio
 from main import app
 from src.api import lessons
 from src.config import settings
+from src.core.db.redis_cache import RedisCache
 from src.core.dependencies import get_any_user_id
 from src.models.enums.lesson_materials import LessonMaterialStatus, LessonMaterialType
 from src.models.enums.transcripts import TranscriptStatus
+from src.services.lesson import lesson_service
 from src.services.llm.base import LLMError, LLMResult
 from src.tasks.summarize_lesson import summarize_lesson_task
 from src.tasks.transcribe_lesson import transcribe_lesson_task
@@ -45,6 +48,157 @@ async def summary_lesson(store, specialist_id):
     )
     await store.session.commit()
     return lesson.id
+
+
+@pytest.fixture
+def question_dependencies(monkeypatch):
+    redis = AsyncMock()
+    redis.eval.side_effect = [(count, 54) for count in range(1, 7)]
+    cache = RedisCache(redis)
+    monkeypatch.setitem(app.dependency_overrides, lessons.get_cache, lambda: cache)
+    monkeypatch.setattr(
+        lesson_service,
+        "OllamaEmbeddings",
+        lambda *_: lambda texts: [[1.0]] * len(texts),
+    )
+    return redis
+
+
+@pytest_asyncio.fixture
+async def shared_question_lesson(store, summary_lesson, client_id):
+    await store.lesson_participant.add(lesson_id=summary_lesson, user_id=client_id)
+    await store.session.commit()
+    return summary_lesson
+
+
+def test_owner_can_ask_question(
+    authed_specialist, summary_lesson, question_dependencies, monkeypatch
+):
+    llm = FakeLLMClient(
+        [
+            LLMResult(
+                '{"answer":"Тема урока.","citations":[{"segment":1,"quote":"Тема урока."}]}',
+                "fake",
+            )
+        ]
+    )
+    monkeypatch.setattr(lesson_service, "get_llm_client", lambda: llm)
+    response = authed_specialist.post(
+        f"/lessons/{summary_lesson}/questions", json={"question": "Какая тема?"}
+    )
+    assert response.status_code == 200
+    assert response.json() == {
+        "answer": "Тема урока.",
+        "citations": [{"segment": 1, "quote": "Тема урока.", "start": 5.0, "end": 8.0}],
+        "model": "fake",
+    }
+
+
+def test_participant_can_ask_question_and_get_empty_answer(
+    authed_client, shared_question_lesson, question_dependencies, monkeypatch
+):
+    llm = FakeLLMClient([LLMResult('{"answer":null,"citations":[]}', "fake")])
+    monkeypatch.setattr(lesson_service, "get_llm_client", lambda: llm)
+    response = authed_client.post(
+        f"/lessons/{shared_question_lesson}/questions", json={"question": "Какая дата?"}
+    )
+    assert response.status_code == 200
+    assert response.json() == {"answer": None, "citations": [], "model": "fake"}
+
+
+def test_question_hides_inaccessible_lesson(
+    authed_client, summary_lesson, question_dependencies
+):
+    response = authed_client.post(
+        f"/lessons/{summary_lesson}/questions", json={"question": "Какая тема?"}
+    )
+    assert response.status_code == 404
+    question_dependencies.eval.assert_not_awaited()
+
+
+def test_question_requires_ready_transcript(authed_specialist, question_dependencies):
+    lesson_id = _upload(authed_specialist).json()["id"]
+    response = authed_specialist.post(
+        f"/lessons/{lesson_id}/questions", json={"question": "Какая тема?"}
+    )
+    assert response.status_code == 409
+    question_dependencies.eval.assert_not_awaited()
+
+
+def test_sixth_question_is_rate_limited(
+    authed_specialist, specialist_id, summary_lesson, question_dependencies, monkeypatch
+):
+    llm = FakeLLMClient([LLMResult('{"answer":null,"citations":[]}', "fake")] * 5)
+    monkeypatch.setattr(lesson_service, "get_llm_client", lambda: llm)
+    url = f"/lessons/{summary_lesson}/questions"
+    for _ in range(5):
+        assert (
+            authed_specialist.post(url, json={"question": "Какая дата?"}).status_code
+            == 200
+        )
+    response = authed_specialist.post(url, json={"question": "Какая дата?"})
+    assert response.status_code == 429
+    assert response.headers["Retry-After"] == "54"
+    assert len(llm.calls) == 5
+    assert question_dependencies.eval.await_args.args[2:] == (
+        f"lesson-questions:rate:{specialist_id}",
+        60,
+    )
+
+
+@pytest.mark.parametrize("question", [" ", "а" * 3500])
+def test_question_requires_usable_input(
+    authed_specialist, summary_lesson, question_dependencies, monkeypatch, question
+):
+    llm = FakeLLMClient([])
+    monkeypatch.setattr(lesson_service, "get_llm_client", lambda: llm)
+    response = authed_specialist.post(
+        f"/lessons/{summary_lesson}/questions", json={"question": question}
+    )
+    assert response.status_code == 422
+    assert llm.calls == []
+
+
+def test_question_distinguishes_groq_quota(
+    authed_specialist, summary_lesson, question_dependencies, monkeypatch
+):
+    llm = FakeLLMClient([LLMError("HTTP 429", status_code=429)])
+    monkeypatch.setattr(lesson_service, "get_llm_client", lambda: llm)
+    response = authed_specialist.post(
+        f"/lessons/{summary_lesson}/questions", json={"question": "Какая тема?"}
+    )
+    assert response.status_code == 429
+    assert "Квота Groq" in response.json()["detail"]
+
+
+def test_question_reports_unavailable_ollama(
+    authed_specialist, summary_lesson, question_dependencies, monkeypatch
+):
+    def unavailable_embeddings(texts):
+        raise ValueError("Ollama unavailable")
+
+    llm = FakeLLMClient([])
+    monkeypatch.setattr(lesson_service, "get_llm_client", lambda: llm)
+    monkeypatch.setattr(
+        lesson_service, "OllamaEmbeddings", lambda *_: unavailable_embeddings
+    )
+    response = authed_specialist.post(
+        f"/lessons/{summary_lesson}/questions", json={"question": "Какая тема?"}
+    )
+    assert response.status_code == 503
+    assert "Ollama" in response.json()["detail"]
+    assert llm.calls == []
+
+
+def test_question_reports_an_invalid_provider_answer(
+    authed_specialist, summary_lesson, question_dependencies, monkeypatch
+):
+    llm = FakeLLMClient([LLMResult("Не JSON", "fake")])
+    monkeypatch.setattr(lesson_service, "get_llm_client", lambda: llm)
+    response = authed_specialist.post(
+        f"/lessons/{summary_lesson}/questions", json={"question": "Какая тема?"}
+    )
+    assert response.status_code == 502
 
 
 def test_start_summary_job_reuses_existing_job(
