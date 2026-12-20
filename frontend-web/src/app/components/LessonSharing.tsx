@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { Share2 } from 'lucide-react';
 import {
 	addParticipant,
 	listContacts,
@@ -7,8 +8,9 @@ import {
 	type Contact,
 	type Participant,
 } from '../../api/lessons';
-import { Button } from './ui/button';
+import { Button, buttonVariants } from './ui/button';
 import { Checkbox } from './ui/checkbox';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from './ui/dialog';
 import { Label } from './ui/label';
 
 const contactName = (person: Contact | Participant) =>
@@ -145,7 +147,7 @@ export function LessonSharing({
 	initialFailures: SharingFailure[];
 }) {
 	const [participants, setParticipants] = useState<Participant[] | null>(null);
-	const [selected, setSelected] = useState<Contact[]>([]);
+	const [selected, setSelected] = useState<Contact[]>(() => initialFailures.map(({ contact }) => contact));
 	const [failures, setFailures] = useState(initialFailures);
 	const [loadAttempt, setLoadAttempt] = useState(0);
 	const [loadError, setLoadError] = useState('');
@@ -160,6 +162,7 @@ export function LessonSharing({
 				const ids = new Set(items.map((person) => person.user_id));
 				setParticipants(items);
 				setFailures((previous) => previous.filter(({ contact }) => !ids.has(contact.user_id)));
+				setSelected((previous) => previous.filter((contact) => !ids.has(contact.user_id)));
 			},
 			(error) => {
 				if (!cancelled) setLoadError(error.message || 'Не удалось загрузить участников');
@@ -204,67 +207,85 @@ export function LessonSharing({
 	};
 
 	return (
-		<section className='space-y-4 border-t pt-4 dark:border-gray-700'>
-			<h3 className='font-medium'>Доступ к записи</h3>
-			{failures.length > 0 && (
-				<div className='rounded-md bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-900/20 dark:text-amber-300' role='alert'>
-					<p>Не удалось выдать доступ:</p>
-					<ul className='list-disc pl-5'>
-						{failures.map(({ contact, message }) => (
-							<li key={contact.user_id}>{contactName(contact)}: {message}</li>
-						))}
-					</ul>
-				</div>
-			)}
-			{loadError ? (
-				<div className='flex flex-wrap items-center gap-3'>
-					<p className='text-sm text-red-500' role='alert'>{loadError}</p>
-					<Button type='button' variant='outline' size='sm' onClick={() => {
-						setLoadError('');
-						setLoadAttempt((attempt) => attempt + 1);
-					}}>
-						Повторить
-					</Button>
-				</div>
-			) : participants === null ? (
-				<p className='text-sm text-gray-500 dark:text-gray-400' role='status'>Загружаем участников…</p>
-			) : (
-				<>
-					{participants.length === 0 ? (
-						<p className='text-sm text-gray-500 dark:text-gray-400'>Пока доступ есть только у вас.</p>
-					) : (
-						<ul className='space-y-2'>
-							{participants.map((person) => (
-								<li key={person.user_id} className='flex flex-wrap items-center justify-between gap-2 text-sm'>
-									<span>{contactName(person)}</span>
-									<Button
-										type='button'
-										variant='outline'
-										size='sm'
-										aria-label={`Убрать доступ: ${contactName(person)}`}
-										disabled={saving}
-										onClick={() => revokeAccess(person)}
-									>
-										Убрать доступ
-									</Button>
-								</li>
-							))}
-						</ul>
+		<Dialog>
+			<div className='space-y-2'>
+				<DialogTrigger className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+					<Share2 aria-hidden='true' />
+					Поделиться
+				</DialogTrigger>
+				{failures.length > 0 && (
+					<p className='text-sm text-amber-800 dark:text-amber-300' role='alert'>
+						Не удалось выдать доступ всем выбранным получателям. Откройте «Поделиться», чтобы повторить попытку.
+					</p>
+				)}
+			</div>
+			<DialogContent className='max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)] gap-3 p-4 sm:p-6 dark:border-gray-700 dark:bg-gray-800'>
+				<DialogHeader className='pr-7 text-left'>
+					<DialogTitle>Доступ к записи</DialogTitle>
+					<DialogDescription>Выберите, кто может открыть запись и её материалы.</DialogDescription>
+				</DialogHeader>
+				<div className='min-h-0 space-y-4 overflow-y-auto p-1'>
+					{failures.length > 0 && (
+						<div className='rounded-md bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-900/20 dark:text-amber-300' role='alert'>
+							<p>Не удалось выдать доступ:</p>
+							<ul className='list-disc pl-5'>
+								{failures.map(({ contact, message }) => (
+									<li key={contact.user_id}>{contactName(contact)}: {message}</li>
+								))}
+							</ul>
+						</div>
 					)}
-					<LessonContactPicker
-						token={token}
-						selected={selected}
-						onChange={setSelected}
-						disabled={saving}
-						participants={participants}
-					/>
-					{actionError && <p className='text-sm text-red-500' role='alert'>{actionError}</p>}
-					<Button type='button' size='sm' disabled={saving || selected.length === 0} onClick={addSelected}>
-						Выдать доступ
-					</Button>
-				</>
-			)}
-		</section>
+					{loadError ? (
+						<div className='flex flex-wrap items-center gap-3'>
+							<p className='text-sm text-red-500' role='alert'>{loadError}</p>
+							<Button type='button' variant='outline' size='sm' onClick={() => {
+								setLoadError('');
+								setLoadAttempt((attempt) => attempt + 1);
+							}}>
+								Повторить
+							</Button>
+						</div>
+					) : participants === null ? (
+						<p className='text-sm text-gray-500 dark:text-gray-400' role='status'>Загружаем участников…</p>
+					) : (
+						<>
+							{participants.length === 0 ? (
+								<p className='text-sm text-gray-500 dark:text-gray-400'>Пока доступ есть только у вас.</p>
+							) : (
+								<ul className='divide-y rounded-md border px-3 dark:border-gray-700'>
+									{participants.map((person) => (
+										<li key={person.user_id} className='flex flex-wrap items-center justify-between gap-2 py-2 text-sm'>
+											<span className='min-w-0 wrap-break-word'>{contactName(person)}</span>
+											<Button
+												type='button'
+												variant='outline'
+												size='sm'
+												aria-label={`Убрать доступ: ${contactName(person)}`}
+												disabled={saving}
+												onClick={() => revokeAccess(person)}
+											>
+												Убрать доступ
+											</Button>
+										</li>
+									))}
+								</ul>
+							)}
+							<LessonContactPicker
+								token={token}
+								selected={selected}
+								onChange={setSelected}
+								disabled={saving}
+								participants={participants}
+							/>
+							{actionError && <p className='text-sm text-red-500' role='alert'>{actionError}</p>}
+							<Button type='button' size='sm' disabled={saving || selected.length === 0} onClick={addSelected}>
+								Выдать доступ
+							</Button>
+						</>
+					)}
+				</div>
+			</DialogContent>
+		</Dialog>
 	);
 }
 

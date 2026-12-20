@@ -1191,6 +1191,7 @@ function LessonStatusCard({
 						{formatDate(lesson.created_at)}
 					</CardDescription>
 				)}
+				{isOwner && sharing}
 			</CardHeader>
 			<CardContent className='space-y-5 max-md:px-3'>
 				{pollError ? (
@@ -1239,7 +1240,7 @@ function LessonStatusCard({
 					</div>
 				)}
 
-				{sharing}
+				{!isOwner && sharing}
 
 				{status === 'DONE' && transcript && (
 					<LessonMaterials
