@@ -30,6 +30,7 @@ import { Button } from './ui/button';
 import { Progress } from './ui/progress';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './ui/tabs';
 import { LessonQuestion } from './LessonQuestion';
+import { PublishedLessonSummaries, SummaryPoints } from './PublishedLessonSummaries';
 import {
 	LeaveSharedLesson,
 	LessonContactPicker,
@@ -49,6 +50,7 @@ import {
 	getTranscript,
 	listLessons,
 	retryLesson,
+	setLessonSummaryPublication,
 	startSummaryJob,
 	uploadLesson,
 	type Contact,
@@ -724,6 +726,7 @@ function Highlighted({ text, needle }: { text: string; needle: string }) {
 function LessonSummary({ token, lessonId }: { token: string; lessonId: string }) {
 	const [summary, setSummary] = useState<LessonSummaryJob | null>(null);
 	const [starting, setStarting] = useState(false);
+	const [savingPublication, setSavingPublication] = useState(false);
 	const [loaded, setLoaded] = useState(false);
 	const [refresh, setRefresh] = useState(0);
 	const [error, setError] = useState('');
@@ -766,9 +769,21 @@ function LessonSummary({ token, lessonId }: { token: string; lessonId: string })
 		}
 	}
 
+	async function changePublication(summary: LessonSummaryJob) {
+		setSavingPublication(true);
+		setError('');
+		try {
+			setSummary(await setLessonSummaryPublication(token, lessonId, summary.id, !summary.is_public));
+		} catch (err) {
+			setError(err instanceof Error ? err.message : 'Не удалось изменить видимость конспекта.');
+		} finally {
+			setSavingPublication(false);
+		}
+	}
+
 	return (
 		<section className='space-y-3 rounded-lg border p-4 dark:border-gray-700'>
-			<h3 className='font-semibold'>Конспект урока</h3>
+			<h3 className='font-semibold'>Мой конспект</h3>
 			{!summary && loaded && (
 				<>
 					<p className='text-sm text-gray-600 dark:text-gray-300'>Текст расшифровки будет отправлен в Groq.</p>
@@ -801,21 +816,21 @@ function LessonSummary({ token, lessonId }: { token: string; lessonId: string })
 			{summary && summary.points.length > 0 && (
 				<>
 				{summary.status !== 'DONE' && <h4 className='font-medium'>Частичный конспект</h4>}
-				<ul className='space-y-3 pt-2'>
-					{summary.points.map((point, index) => (
-						<li key={index} className='flex items-start gap-3'>
-							<button
-								type='button'
-								className='cursor-pointer text-sm font-medium text-blue-700 underline dark:text-blue-300'
-								aria-label={`Перейти к реплике на ${formatTimecode(point.start)}`}
-								onClick={() => openTranscriptSegment(point.segment)}
-							>
-								{formatTimecode(point.start)}
-							</button>
-							<p>{point.text}</p>
-						</li>
-					))}
-				</ul>
+					{summary.status === 'DONE' && (
+						<Button
+							type='button'
+							variant='outline'
+							disabled={savingPublication}
+							onClick={() => changePublication(summary)}
+						>
+							{savingPublication ? 'Сохраняем…' : summary.is_public ? 'Снять с публикации' : 'Опубликовать для участников'}
+						</Button>
+					)}
+					<SummaryPoints
+						points={summary.points}
+						formatTimecode={formatTimecode}
+						onOpenCitation={openTranscriptSegment}
+					/>
 				</>
 			)}
 		</section>
@@ -1116,6 +1131,13 @@ function LessonStatusCard({
 						{transcript.segments.length > 0 && (
 							<>
 								<LessonSummary key={`${transcript.lesson_id}:${transcript.updated_at}`} token={token} lessonId={transcript.lesson_id} />
+								<PublishedLessonSummaries
+									key={`published:${transcript.lesson_id}:${transcript.updated_at}`}
+									token={token}
+									lessonId={transcript.lesson_id}
+									formatTimecode={formatTimecode}
+									onOpenCitation={openTranscriptSegment}
+								/>
 								<LessonQuestion
 									key={`question:${transcript.lesson_id}:${transcript.updated_at}`}
 									token={token}

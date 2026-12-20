@@ -44,15 +44,25 @@ export type Transcript = {
 	updated_at: string;
 };
 
+export type LessonSummaryPoint = { text: string; segment: number; start: number; end: number };
+
 export type LessonSummaryJob = {
 	id: string;
 	status: TranscriptStatus;
 	fallback_used: boolean;
-	points: { text: string; segment: number; start: number; end: number }[];
+	points: LessonSummaryPoint[];
 	completed_parts: number;
 	total_parts: number | null;
 	can_resume: boolean;
 	error: string | null;
+	is_public: boolean;
+};
+
+export type PublishedLessonSummary = {
+	id: string;
+	creator_name: string | null;
+	is_own: boolean;
+	points: LessonSummaryPoint[];
 };
 
 export type LessonAnswer = {
@@ -129,6 +139,32 @@ export const startSummaryJob = async (token: string, lessonId: string): Promise<
 	const res = await apiFetch(`/lessons/${lessonId}/summary/job`, {
 		method: 'POST',
 		headers: authHeaders(token),
+	});
+	if (!res.ok) throw new Error(await readError(res));
+	return res.json();
+};
+
+export const listPublishedLessonSummaries = async (
+	token: string,
+	lessonId: string,
+): Promise<PublishedLessonSummary[]> => {
+	const res = await apiFetch(`/lessons/${lessonId}/summary/publications`, {
+		headers: authHeaders(token),
+	});
+	if (!res.ok) throw new Error(await readError(res));
+	return res.json();
+};
+
+export const setLessonSummaryPublication = async (
+	token: string,
+	lessonId: string,
+	summaryId: string,
+	isPublic: boolean,
+): Promise<LessonSummaryJob> => {
+	const res = await apiFetch(`/lessons/${lessonId}/summary/${summaryId}/publication`, {
+		method: 'PATCH',
+		headers: authHeaders(token),
+		body: JSON.stringify({ is_public: isPublic }),
 	});
 	if (!res.ok) throw new Error(await readError(res));
 	return res.json();
