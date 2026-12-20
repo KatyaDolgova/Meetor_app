@@ -257,11 +257,6 @@ export default function Lessons() {
 	const [lesson, setLesson] = useState<Lesson | null>(null);
 	const [transcript, setTranscript] = useState<Transcript | null>(null);
 
-	useEffect(() => {
-		if (transcript && transcript.lesson_id === lessonId && Number.isInteger(citationSegment) && citationSegment > 0) {
-			openTranscriptSegment(citationSegment);
-		}
-	}, [transcript, lessonId, citationSegment]);
 	const [pollError, setPollError] = useState('');
 	// Меняется при повторном запуске, чтобы заново начать опрос того же урока.
 	const [pollRun, setPollRun] = useState(0);
@@ -437,6 +432,7 @@ export default function Lessons() {
 					token={token}
 					lesson={currentLesson}
 					transcript={transcript?.lesson_id === lessonId ? transcript : null}
+					citationSegment={citationSegment}
 					pollError={pollError}
 					onRefresh={() => setPollRun((n) => n + 1)}
 					modelTitle={modelTitle}
@@ -775,7 +771,11 @@ function Highlighted({ text, needle }: { text: string; needle: string }) {
 	return <>{parts}</>;
 }
 
-function LessonSummary({ token, lessonId }: { token: string; lessonId: string }) {
+function LessonSummary({ token, lessonId, onOpenCitation }: {
+	token: string;
+	lessonId: string;
+	onOpenCitation: (segment: number) => void;
+}) {
 	const [summary, setSummary] = useState<LessonSummaryJob | null>(null);
 	const [starting, setStarting] = useState(false);
 	const [savingPublication, setSavingPublication] = useState(false);
@@ -881,7 +881,7 @@ function LessonSummary({ token, lessonId }: { token: string; lessonId: string })
 					<SummaryPoints
 						points={summary.points}
 						formatTimecode={formatTimecode}
-						onOpenCitation={openTranscriptSegment}
+						onOpenCitation={onOpenCitation}
 					/>
 				</>
 			)}
@@ -1079,10 +1079,72 @@ function TranscriptView({ transcript }: { transcript: Transcript }) {
 	);
 }
 
+function LessonMaterials({ token, transcript, citationSegment }: {
+	token: string;
+	transcript: Transcript;
+	citationSegment: number;
+}) {
+	const [tab, setTab] = useState('transcript');
+	const [citation, setCitation] = useState<{ segment: number } | null>(null);
+	const hasSegments = transcript.segments.length > 0;
+
+	function showCitation(segment: number) {
+		setTab('transcript');
+		setCitation({ segment });
+	}
+
+	useEffect(() => {
+		if (Number.isInteger(citationSegment) && citationSegment > 0) showCitation(citationSegment);
+	}, [citationSegment]);
+
+	useEffect(() => {
+		if (tab === 'transcript' && citation) {
+			openTranscriptSegment(citation.segment);
+			setCitation(null);
+		}
+	}, [tab, citation]);
+
+	return (
+		<Tabs value={tab} onValueChange={setTab}>
+			<TabsList aria-label='Материалы урока' className='h-auto max-w-full flex-wrap justify-start'>
+				<TabsTrigger value='transcript'>Расшифровка</TabsTrigger>
+				{hasSegments && <TabsTrigger value='summaries'>Конспекты</TabsTrigger>}
+				{hasSegments && <TabsTrigger value='questions'>Вопросы</TabsTrigger>}
+			</TabsList>
+			<TabsContent value='transcript' forceMount className='data-[state=inactive]:hidden'>
+				<TranscriptView transcript={transcript} />
+			</TabsContent>
+			{hasSegments && (
+				<>
+					<TabsContent value='summaries' forceMount className='data-[state=inactive]:hidden'>
+						<Tabs defaultValue='personal'>
+							<TabsList aria-label='Конспекты урока' className='h-auto max-w-full flex-wrap justify-start'>
+								<TabsTrigger value='personal'>Мой конспект</TabsTrigger>
+								<TabsTrigger value='published'>Опубликованные</TabsTrigger>
+							</TabsList>
+							<TabsContent value='personal' forceMount className='data-[state=inactive]:hidden'>
+								<LessonSummary token={token} lessonId={transcript.lesson_id} onOpenCitation={showCitation} />
+							</TabsContent>
+							<TabsContent value='published' forceMount className='data-[state=inactive]:hidden'>
+								<PublishedLessonSummaries token={token} lessonId={transcript.lesson_id} formatTimecode={formatTimecode} onOpenCitation={showCitation} />
+							</TabsContent>
+						</Tabs>
+					</TabsContent>
+					<TabsContent value='questions' forceMount className='space-y-3 data-[state=inactive]:hidden'>
+						<OpenAIChatButton token={token} lessonId={transcript.lesson_id} />
+						<LessonQuestion token={token} lessonId={transcript.lesson_id} formatTimecode={formatTimecode} onOpenCitation={showCitation} />
+					</TabsContent>
+				</>
+			)}
+		</Tabs>
+	);
+}
+
 function LessonStatusCard({
 	token,
 	lesson,
 	transcript,
+	citationSegment,
 	pollError,
 	onRefresh,
 	modelTitle,
@@ -1097,6 +1159,7 @@ function LessonStatusCard({
 	token: string;
 	lesson: Lesson | null;
 	transcript: Transcript | null;
+	citationSegment: number;
 	pollError: string;
 	onRefresh: () => void;
 	modelTitle: (id: TranscriptionModel) => string;
@@ -1179,29 +1242,12 @@ function LessonStatusCard({
 				{sharing}
 
 				{status === 'DONE' && transcript && (
-					<>
-						{transcript.segments.length > 0 && (
-							<>
-								<OpenAIChatButton key={transcript.lesson_id} token={token} lessonId={transcript.lesson_id} />
-								<LessonSummary key={`${transcript.lesson_id}:${transcript.updated_at}`} token={token} lessonId={transcript.lesson_id} />
-								<PublishedLessonSummaries
-									key={`published:${transcript.lesson_id}:${transcript.updated_at}`}
-									token={token}
-									lessonId={transcript.lesson_id}
-									formatTimecode={formatTimecode}
-									onOpenCitation={openTranscriptSegment}
-								/>
-								<LessonQuestion
-									key={`question:${transcript.lesson_id}:${transcript.updated_at}`}
-									token={token}
-									lessonId={transcript.lesson_id}
-									formatTimecode={formatTimecode}
-									onOpenCitation={openTranscriptSegment}
-								/>
-							</>
-						)}
-						<TranscriptView transcript={transcript} />
-					</>
+					<LessonMaterials
+						key={`${transcript.lesson_id}:${transcript.updated_at}`}
+						token={token}
+						transcript={transcript}
+						citationSegment={citationSegment}
+					/>
 				)}
 
 				{isOwner && status === 'FAILED' && (
