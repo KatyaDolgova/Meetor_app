@@ -13,6 +13,7 @@ import {
 	Sun,
 	Heart,
 	FileAudio,
+	Bot,
 } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from './ui/dialog';
 import { Button } from './ui/button';
@@ -36,6 +37,7 @@ const NAV_ITEMS_SPECIALIST: NavItem[] = [
 	{ to: '/chats', icon: MessageSquare, label: 'Сообщения' },
 	{ to: '/working-hours', icon: Clock, label: 'Рабочие часы' },
 	{ to: '/lessons', icon: FileAudio, label: 'Записи уроков' },
+	{ to: '/ai-assistant', icon: Bot, label: 'ИИ-чаты' },
 ];
 
 const NAV_ITEMS_CLIENT: NavItem[] = [
@@ -44,6 +46,7 @@ const NAV_ITEMS_CLIENT: NavItem[] = [
 	{ to: '/sessions', icon: Calendar, label: 'Расписание' },
 	{ to: '/chats', icon: MessageSquare, label: 'Сообщения' },
 	{ to: '/lessons', icon: FileAudio, label: 'Записи уроков' },
+	{ to: '/ai-assistant', icon: Bot, label: 'ИИ-чаты' },
 ];
 
 function ConfirmLogoutDialog({
@@ -93,10 +96,10 @@ function LayoutInner() {
 	const [mounted, setMounted] = useState(false);
 	const [open, setOpen] = useState(false);
 	const { profile } = useUser();
-	const compactLessonsNav = location.pathname === '/lessons';
-	const compactNavButton = compactLessonsNav && 'max-md:justify-center max-md:px-0';
-	const navLabelClass = compactLessonsNav ? 'max-md:sr-only' : undefined;
-	const navIconClass = cn('w-5 h-5 mr-3', compactLessonsNav && 'max-md:mr-0');
+	const compactLearningNav = location.pathname === '/lessons' || location.pathname.startsWith('/ai-assistant');
+	const compactNavButton = compactLearningNav && 'max-md:justify-center max-md:px-0';
+	const navLabelClass = compactLearningNav ? 'max-md:sr-only' : undefined;
+	const navIconClass = cn('w-5 h-5 mr-3', compactLearningNav && 'max-md:mr-0');
 
 	useEffect(() => {
 		setMounted(true);
@@ -127,14 +130,14 @@ function LayoutInner() {
 		<div className='flex h-screen bg-gray-50 dark:bg-gray-900'>
 			<aside className={cn(
 				'w-64 bg-white dark:bg-gray-800 border-r border-gray-200 dark:border-gray-700 flex flex-col',
-				compactLessonsNav && 'max-md:w-14 max-md:shrink-0',
+				compactLearningNav && 'max-md:w-14 max-md:shrink-0',
 			)}>
 				<div className={cn(
 					'p-6 border-b border-gray-200 dark:border-gray-700 flex items-center gap-3',
-					compactLessonsNav && 'max-md:justify-center max-md:p-2',
+					compactLearningNav && 'max-md:justify-center max-md:p-2',
 				)}>
 					<BrandMark />
-					<div className={cn('min-w-0', compactLessonsNav && 'max-md:hidden')}>
+					<div className={cn('min-w-0', compactLearningNav && 'max-md:hidden')}>
 						<h1 className='text-xl font-semibold text-gray-900 dark:text-white leading-tight'>
 							<BrandName />
 						</h1>
@@ -144,7 +147,7 @@ function LayoutInner() {
 					</div>
 				</div>
 
-				<nav className={cn('flex-1 p-4 space-y-1', compactLessonsNav && 'max-md:p-2')}>
+				<nav className={cn('flex-1 p-4 space-y-1', compactLearningNav && 'max-md:p-2')}>
 					{NAV_ITEMS.map(({ to, icon: Icon, label, exact }) => (
 						<Link key={to} to={to}>
 							<Button
@@ -160,13 +163,13 @@ function LayoutInner() {
 
 				<div className={cn(
 					'p-4 border-t border-gray-200 dark:border-gray-700',
-					compactLessonsNav && 'max-md:p-2',
+					compactLearningNav && 'max-md:p-2',
 				)}>
 					<Link to='/profile'>
 						<div
 							className={cn(
 								'flex items-center mb-3 p-2 rounded-lg cursor-pointer transition-colors',
-								compactLessonsNav && 'max-md:justify-center max-md:p-0',
+								compactLearningNav && 'max-md:justify-center max-md:p-0',
 								isActive('/profile')
 									? isSpecialist
 										? 'bg-purple-50 dark:bg-purple-900/30'

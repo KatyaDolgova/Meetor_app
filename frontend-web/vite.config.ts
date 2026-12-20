@@ -33,6 +33,10 @@ export default defineConfig(({ mode }) => {
 			port: 5173,
 			allowedHosts: true,
 			proxy: {
+				'^/ai-chats(?:/|$)': {
+					target: backendProxyUrl,
+					changeOrigin: true,
+				},
 				'^/(auth|user|chats|calls|admin|specialists|lessons)/.*': {
 					target: backendProxyUrl,
 					changeOrigin: true,
