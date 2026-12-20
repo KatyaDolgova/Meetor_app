@@ -243,6 +243,7 @@ export default function Lessons() {
 	const [topic, setTopic] = useState('');
 	const [model, setModel] = useState<TranscriptionModel>('fast');
 	const [formError, setFormError] = useState('');
+	const [uploadFormOpen, setUploadFormOpen] = useState(false);
 	const [uploading, setUploading] = useState(false);
 	const [progress, setProgress] = useState(0);
 	const [recipients, setRecipients] = useState<Contact[]>([]);
@@ -392,6 +393,7 @@ export default function Lessons() {
 			setTitle('');
 			setTopic('');
 			setRecipients([]);
+			setUploadFormOpen(false);
 			openLesson(created);
 		} catch (err: any) {
 			setFormError(err.message || 'Не удалось загрузить запись');
@@ -467,13 +469,23 @@ export default function Lessons() {
 
 	return (
 		<div className='p-3 md:p-8 bg-gray-50 dark:bg-gray-900 min-h-screen'>
-			<div className='mb-8'>
-				<h1 className='text-3xl font-bold text-gray-900 dark:text-white'>
+			<div className='mb-4 flex max-w-3xl flex-wrap items-center justify-between gap-3 md:mb-6'>
+				<h1 className='text-2xl font-bold text-gray-900 dark:text-white md:text-3xl'>
 					Записи уроков
 				</h1>
-				<p className='text-gray-500 dark:text-gray-400 mt-1'>
-					Загрузите запись урока, и сервер превратит речь в текст
-				</p>
+				{scope === 'own' && (
+					<Button
+						type='button'
+						aria-expanded={uploadFormOpen}
+						aria-controls='lesson-upload-form'
+						disabled={uploading}
+						onClick={() => setUploadFormOpen((open) => !open)}
+						className='bg-blue-600 text-white hover:bg-blue-700'
+					>
+						{uploadFormOpen ? <ChevronUp aria-hidden='true' /> : <Upload aria-hidden='true' />}
+						{uploadFormOpen ? 'Свернуть форму' : 'Новая запись'}
+					</Button>
+				)}
 			</div>
 
 			<Tabs
@@ -486,7 +498,11 @@ export default function Lessons() {
 					<TabsTrigger value='shared'>Присланные мне</TabsTrigger>
 				</TabsList>
 				<TabsContent value='own' forceMount className='data-[state=inactive]:hidden'>
-					<Card className='max-w-3xl mb-8 dark:bg-gray-800 dark:border-gray-700'>
+					<Card
+						id='lesson-upload-form'
+						data-state={uploadFormOpen ? 'open' : 'closed'}
+						className='mb-4 data-[state=closed]:hidden dark:bg-gray-800 dark:border-gray-700'
+					>
 						<CardHeader>
 							<CardTitle className='dark:text-white'>Новая запись</CardTitle>
 							<CardDescription className='dark:text-gray-400'>
@@ -685,7 +701,7 @@ function LessonList({
 						<p className='text-sm text-gray-500 dark:text-gray-400'>
 							{isShared
 								? 'С вами пока не поделились ни одной записью.'
-								: 'Записей пока нет. Загрузите первую с помощью формы выше.'}
+								: 'Записей пока нет. Нажмите «Новая запись», чтобы загрузить первую.'}
 						</p>
 					)
 				) : (
