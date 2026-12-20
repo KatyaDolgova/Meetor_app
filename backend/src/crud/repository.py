@@ -23,6 +23,7 @@ from src.crud.impl import (
     WorkingHoursDAO,
 )
 from src.crud.impl.admin import AdminDAO
+from src.crud.impl.ai_chat import AIChatDAO
 
 
 class Store:
@@ -71,6 +72,13 @@ class Store:
         self._lesson_participant_dao: LessonParticipantDAO | None = None
         self._lesson_material_dao: LessonMaterialDAO | None = None
         self._lesson_material_hide_dao: LessonMaterialHideDAO | None = None
+        self._ai_chat_dao: AIChatDAO | None = None
+
+    @property
+    def ai_chat(self) -> AIChatDAO:
+        if self._ai_chat_dao is None:
+            self._ai_chat_dao = AIChatDAO(session=self._session)
+        return self._ai_chat_dao
 
     @property
     def session(self) -> AsyncSession:
