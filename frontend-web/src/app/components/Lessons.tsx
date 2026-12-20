@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import {
 	ArrowLeft,
 	Check,
@@ -30,6 +30,7 @@ import { Button } from './ui/button';
 import { Progress } from './ui/progress';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './ui/tabs';
 import { LessonQuestion } from './LessonQuestion';
+import { createAIChat } from '../../api/aiChats';
 import { PublishedLessonSummaries, SummaryPoints } from './PublishedLessonSummaries';
 import {
 	LeaveSharedLesson,
@@ -122,7 +123,7 @@ function formatSize(bytes: number): string {
 }
 
 // 75.4 -> "1:15", 3725 -> "1:02:05"
-function formatTimecode(seconds: number): string {
+export function formatTimecode(seconds: number): string {
 	const total = Math.floor(seconds);
 	const h = Math.floor(total / 3600);
 	const m = Math.floor((total % 3600) / 60);
@@ -132,6 +133,34 @@ function formatTimecode(seconds: number): string {
 
 function openTranscriptSegment(segment: number) {
 	document.getElementById(`segment-${segment - 1}`)?.scrollIntoView({ block: 'center' });
+}
+
+function OpenAIChatButton({ token, lessonId }: { token: string; lessonId: string }) {
+	const navigate = useNavigate();
+	const [pending, setPending] = useState(false);
+	const [error, setError] = useState('');
+
+	async function openChat() {
+		setPending(true);
+		setError('');
+		try {
+			const chat = await createAIChat(token, lessonId);
+			navigate(`/ai-assistant/${chat.id}`);
+		} catch (err) {
+			setError(err instanceof Error ? err.message : 'Не удалось создать чат.');
+		} finally {
+			setPending(false);
+		}
+	}
+
+	return (
+		<div className='space-y-2'>
+			<Button type='button' variant='outline' onClick={openChat} disabled={pending}>
+				{pending ? 'Открываем чат…' : 'Обсудить с ИИ'}
+			</Button>
+			{error && <p role='alert' className='text-sm text-red-600 dark:text-red-300'>{error}</p>}
+		</div>
+	);
 }
 
 const formatDate = (iso: string) =>
@@ -203,6 +232,7 @@ export default function Lessons() {
 	const [searchParams, setSearchParams] = useSearchParams();
 	// id урока хранится в адресе: после перезагрузки страницы опрос продолжается.
 	const lessonId = searchParams.get('lesson');
+	const citationSegment = Number(searchParams.get('segment'));
 
 	const [models, setModels] = useState<ModelOption[]>([]);
 	const [modelsLoading, setModelsLoading] = useState(true);
@@ -225,6 +255,12 @@ export default function Lessons() {
 
 	const [lesson, setLesson] = useState<Lesson | null>(null);
 	const [transcript, setTranscript] = useState<Transcript | null>(null);
+
+	useEffect(() => {
+		if (transcript && transcript.lesson_id === lessonId && Number.isInteger(citationSegment) && citationSegment > 0) {
+			openTranscriptSegment(citationSegment);
+		}
+	}, [transcript, lessonId, citationSegment]);
 	const [pollError, setPollError] = useState('');
 	// Меняется при повторном запуске, чтобы заново начать опрос того же урока.
 	const [pollRun, setPollRun] = useState(0);
@@ -1130,6 +1166,7 @@ function LessonStatusCard({
 					<>
 						{transcript.segments.length > 0 && (
 							<>
+								<OpenAIChatButton key={transcript.lesson_id} token={token} lessonId={transcript.lesson_id} />
 								<LessonSummary key={`${transcript.lesson_id}:${transcript.updated_at}`} token={token} lessonId={transcript.lesson_id} />
 								<PublishedLessonSummaries
 									key={`published:${transcript.lesson_id}:${transcript.updated_at}`}
