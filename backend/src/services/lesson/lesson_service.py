@@ -35,6 +35,7 @@ from src.schemas.lessons import (
     LessonSummaryJobSchema,
     ModelOptionSchema,
     ParticipantSchema,
+    PublishedLessonSummarySchema,
     TranscriptSchema,
 )
 from src.services.embeddings import OllamaEmbeddings
@@ -299,6 +300,48 @@ class LessonService:
         )
         return self._summary_job_schema(material) if material else None
 
+    async def list_published_summaries(
+        self, user_id: int, lesson_id: UUID
+    ) -> list[PublishedLessonSummarySchema]:
+        transcript = await self.get_transcript(user_id=user_id, lesson_id=lesson_id)
+        if transcript.status != TranscriptStatus.DONE:
+            return []
+        rows = await self._store.lesson_material.list_published_summaries(
+            lesson_id, transcript.updated_at.isoformat()
+        )
+        return [
+            PublishedLessonSummarySchema(
+                id=material.id,
+                creator_name=creator_name,
+                is_own=material.creator_id == user_id,
+                points=material.content["points"],
+            )
+            for material, creator_name in rows
+        ]
+
+    async def set_summary_publication(
+        self, user_id: int, lesson_id: UUID, summary_id: UUID, is_public: bool
+    ) -> LessonSummaryJobSchema:
+        await self._get_visible_lesson(user_id, lesson_id)
+        materials = self._store.lesson_material
+        await materials.lock_lesson_for_summary(lesson_id)
+        transcript = await self.get_transcript(user_id=user_id, lesson_id=lesson_id)
+        material = await materials.find_summary_job(
+            lesson_id, user_id, transcript.updated_at.isoformat()
+        )
+        if material is None or material.id != summary_id:
+            raise NotFoundException("Конспект не найден.")
+        if (
+            transcript.status != TranscriptStatus.DONE
+            or material.status != LessonMaterialStatus.DONE
+            or not material.content
+        ):
+            raise HTTPException(
+                status.HTTP_409_CONFLICT, "Опубликовать можно только готовый конспект."
+            )
+        material.is_public = is_public
+        return self._summary_job_schema(material)
+
     async def start_summary_job(
         self, user_id: int, lesson_id: UUID
     ) -> LessonSummaryJobSchema:
@@ -369,6 +412,7 @@ class LessonService:
             ),
             can_resume=material.status is LessonMaterialStatus.FAILED,
             error=material.error,
+            is_public=material.is_public and not material.is_unpublished_by_owner,
         )
 
     async def list_contacts(self, user_id: int) -> list[ContactSchema]:

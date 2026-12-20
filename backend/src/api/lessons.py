@@ -24,8 +24,10 @@ from src.schemas.lessons import (
     LessonQuestionRequest,
     LessonSchema,
     LessonSummaryJobSchema,
+    LessonSummaryPublicationRequest,
     ModelOptionSchema,
     ParticipantSchema,
+    PublishedLessonSummarySchema,
     RetryTranscriptionRequest,
     TranscriptSchema,
 )
@@ -255,6 +257,33 @@ async def start_summary_job(
     service: LessonService = Depends(),
 ) -> LessonSummaryJobSchema:
     return await service.start_summary_job(user_id=user_id, lesson_id=lesson_id)
+
+
+@router.get(
+    "/{lesson_id}/summary/publications", summary="Опубликованные конспекты урока"
+)
+async def list_published_summaries(
+    lesson_id: UUID,
+    user_id: int = Depends(get_any_user_id),
+    service: LessonService = Depends(),
+) -> list[PublishedLessonSummarySchema]:
+    return await service.list_published_summaries(user_id, lesson_id)
+
+
+@router.patch(
+    "/{lesson_id}/summary/{summary_id}/publication",
+    summary="Изменить видимость своего конспекта",
+)
+async def set_summary_publication(
+    lesson_id: UUID,
+    summary_id: UUID,
+    request: LessonSummaryPublicationRequest,
+    user_id: int = Depends(get_any_user_id),
+    service: LessonService = Depends(),
+) -> LessonSummaryJobSchema:
+    return await service.set_summary_publication(
+        user_id, lesson_id, summary_id, request.is_public
+    )
 
 
 @router.get(

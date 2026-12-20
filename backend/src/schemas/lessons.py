@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, StrictBool, field_validator
 
 from src.models.enums.lesson_materials import LessonMaterialStatus
 from src.models.enums.transcripts import TranscriptionModel, TranscriptStatus
@@ -75,6 +75,18 @@ class LessonSummaryJobSchema(BaseModel):
     fallback_used: bool
     can_resume: bool
     error: str | None
+    is_public: bool
+
+
+class LessonSummaryPublicationRequest(BaseModel):
+    is_public: StrictBool
+
+
+class PublishedLessonSummarySchema(BaseModel):
+    id: UUID
+    creator_name: str | None
+    is_own: bool
+    points: list[LessonSummaryPointSchema]
 
 
 class TranscriptSchema(BaseModel):
