@@ -243,6 +243,7 @@ export default function Lessons() {
 	const [topic, setTopic] = useState('');
 	const [model, setModel] = useState<TranscriptionModel>('fast');
 	const [formError, setFormError] = useState('');
+	const [uploadFormOpen, setUploadFormOpen] = useState(false);
 	const [uploading, setUploading] = useState(false);
 	const [progress, setProgress] = useState(0);
 	const [recipients, setRecipients] = useState<Contact[]>([]);
@@ -256,11 +257,6 @@ export default function Lessons() {
 	const [lesson, setLesson] = useState<Lesson | null>(null);
 	const [transcript, setTranscript] = useState<Transcript | null>(null);
 
-	useEffect(() => {
-		if (transcript && transcript.lesson_id === lessonId && Number.isInteger(citationSegment) && citationSegment > 0) {
-			openTranscriptSegment(citationSegment);
-		}
-	}, [transcript, lessonId, citationSegment]);
 	const [pollError, setPollError] = useState('');
 	// Меняется при повторном запуске, чтобы заново начать опрос того же урока.
 	const [pollRun, setPollRun] = useState(0);
@@ -392,6 +388,7 @@ export default function Lessons() {
 			setTitle('');
 			setTopic('');
 			setRecipients([]);
+			setUploadFormOpen(false);
 			openLesson(created);
 		} catch (err: any) {
 			setFormError(err.message || 'Не удалось загрузить запись');
@@ -435,6 +432,7 @@ export default function Lessons() {
 					token={token}
 					lesson={currentLesson}
 					transcript={transcript?.lesson_id === lessonId ? transcript : null}
+					citationSegment={citationSegment}
 					pollError={pollError}
 					onRefresh={() => setPollRun((n) => n + 1)}
 					modelTitle={modelTitle}
@@ -467,13 +465,23 @@ export default function Lessons() {
 
 	return (
 		<div className='p-3 md:p-8 bg-gray-50 dark:bg-gray-900 min-h-screen'>
-			<div className='mb-8'>
-				<h1 className='text-3xl font-bold text-gray-900 dark:text-white'>
+			<div className='mb-4 flex max-w-3xl flex-wrap items-center justify-between gap-3 md:mb-6'>
+				<h1 className='text-2xl font-bold text-gray-900 dark:text-white md:text-3xl'>
 					Записи уроков
 				</h1>
-				<p className='text-gray-500 dark:text-gray-400 mt-1'>
-					Загрузите запись урока, и сервер превратит речь в текст
-				</p>
+				{scope === 'own' && (
+					<Button
+						type='button'
+						aria-expanded={uploadFormOpen}
+						aria-controls='lesson-upload-form'
+						disabled={uploading}
+						onClick={() => setUploadFormOpen((open) => !open)}
+						className='bg-blue-600 text-white hover:bg-blue-700'
+					>
+						{uploadFormOpen ? <ChevronUp aria-hidden='true' /> : <Upload aria-hidden='true' />}
+						{uploadFormOpen ? 'Свернуть форму' : 'Новая запись'}
+					</Button>
+				)}
 			</div>
 
 			<Tabs
@@ -486,7 +494,11 @@ export default function Lessons() {
 					<TabsTrigger value='shared'>Присланные мне</TabsTrigger>
 				</TabsList>
 				<TabsContent value='own' forceMount className='data-[state=inactive]:hidden'>
-					<Card className='max-w-3xl mb-8 dark:bg-gray-800 dark:border-gray-700'>
+					<Card
+						id='lesson-upload-form'
+						data-state={uploadFormOpen ? 'open' : 'closed'}
+						className='mb-4 data-[state=closed]:hidden dark:bg-gray-800 dark:border-gray-700'
+					>
 						<CardHeader>
 							<CardTitle className='dark:text-white'>Новая запись</CardTitle>
 							<CardDescription className='dark:text-gray-400'>
@@ -685,7 +697,7 @@ function LessonList({
 						<p className='text-sm text-gray-500 dark:text-gray-400'>
 							{isShared
 								? 'С вами пока не поделились ни одной записью.'
-								: 'Записей пока нет. Загрузите первую с помощью формы выше.'}
+								: 'Записей пока нет. Нажмите «Новая запись», чтобы загрузить первую.'}
 						</p>
 					)
 				) : (
@@ -759,7 +771,11 @@ function Highlighted({ text, needle }: { text: string; needle: string }) {
 	return <>{parts}</>;
 }
 
-function LessonSummary({ token, lessonId }: { token: string; lessonId: string }) {
+function LessonSummary({ token, lessonId, onOpenCitation }: {
+	token: string;
+	lessonId: string;
+	onOpenCitation: (segment: number) => void;
+}) {
 	const [summary, setSummary] = useState<LessonSummaryJob | null>(null);
 	const [starting, setStarting] = useState(false);
 	const [savingPublication, setSavingPublication] = useState(false);
@@ -865,7 +881,7 @@ function LessonSummary({ token, lessonId }: { token: string; lessonId: string })
 					<SummaryPoints
 						points={summary.points}
 						formatTimecode={formatTimecode}
-						onOpenCitation={openTranscriptSegment}
+						onOpenCitation={onOpenCitation}
 					/>
 				</>
 			)}
@@ -1063,10 +1079,72 @@ function TranscriptView({ transcript }: { transcript: Transcript }) {
 	);
 }
 
+function LessonMaterials({ token, transcript, citationSegment }: {
+	token: string;
+	transcript: Transcript;
+	citationSegment: number;
+}) {
+	const [tab, setTab] = useState('transcript');
+	const [citation, setCitation] = useState<{ segment: number } | null>(null);
+	const hasSegments = transcript.segments.length > 0;
+
+	function showCitation(segment: number) {
+		setTab('transcript');
+		setCitation({ segment });
+	}
+
+	useEffect(() => {
+		if (Number.isInteger(citationSegment) && citationSegment > 0) showCitation(citationSegment);
+	}, [citationSegment]);
+
+	useEffect(() => {
+		if (tab === 'transcript' && citation) {
+			openTranscriptSegment(citation.segment);
+			setCitation(null);
+		}
+	}, [tab, citation]);
+
+	return (
+		<Tabs value={tab} onValueChange={setTab}>
+			<TabsList aria-label='Материалы урока' className='h-auto max-w-full flex-wrap justify-start'>
+				<TabsTrigger value='transcript'>Расшифровка</TabsTrigger>
+				{hasSegments && <TabsTrigger value='summaries'>Конспекты</TabsTrigger>}
+				{hasSegments && <TabsTrigger value='questions'>Вопросы</TabsTrigger>}
+			</TabsList>
+			<TabsContent value='transcript' forceMount className='data-[state=inactive]:hidden'>
+				<TranscriptView transcript={transcript} />
+			</TabsContent>
+			{hasSegments && (
+				<>
+					<TabsContent value='summaries' forceMount className='data-[state=inactive]:hidden'>
+						<Tabs defaultValue='personal'>
+							<TabsList aria-label='Конспекты урока' className='h-auto max-w-full flex-wrap justify-start'>
+								<TabsTrigger value='personal'>Мой конспект</TabsTrigger>
+								<TabsTrigger value='published'>Опубликованные</TabsTrigger>
+							</TabsList>
+							<TabsContent value='personal' forceMount className='data-[state=inactive]:hidden'>
+								<LessonSummary token={token} lessonId={transcript.lesson_id} onOpenCitation={showCitation} />
+							</TabsContent>
+							<TabsContent value='published' forceMount className='data-[state=inactive]:hidden'>
+								<PublishedLessonSummaries token={token} lessonId={transcript.lesson_id} formatTimecode={formatTimecode} onOpenCitation={showCitation} />
+							</TabsContent>
+						</Tabs>
+					</TabsContent>
+					<TabsContent value='questions' forceMount className='space-y-3 data-[state=inactive]:hidden'>
+						<OpenAIChatButton token={token} lessonId={transcript.lesson_id} />
+						<LessonQuestion token={token} lessonId={transcript.lesson_id} formatTimecode={formatTimecode} onOpenCitation={showCitation} />
+					</TabsContent>
+				</>
+			)}
+		</Tabs>
+	);
+}
+
 function LessonStatusCard({
 	token,
 	lesson,
 	transcript,
+	citationSegment,
 	pollError,
 	onRefresh,
 	modelTitle,
@@ -1081,6 +1159,7 @@ function LessonStatusCard({
 	token: string;
 	lesson: Lesson | null;
 	transcript: Transcript | null;
+	citationSegment: number;
 	pollError: string;
 	onRefresh: () => void;
 	modelTitle: (id: TranscriptionModel) => string;
@@ -1112,6 +1191,7 @@ function LessonStatusCard({
 						{formatDate(lesson.created_at)}
 					</CardDescription>
 				)}
+				{isOwner && sharing}
 			</CardHeader>
 			<CardContent className='space-y-5 max-md:px-3'>
 				{pollError ? (
@@ -1160,32 +1240,15 @@ function LessonStatusCard({
 					</div>
 				)}
 
-				{sharing}
+				{!isOwner && sharing}
 
 				{status === 'DONE' && transcript && (
-					<>
-						{transcript.segments.length > 0 && (
-							<>
-								<OpenAIChatButton key={transcript.lesson_id} token={token} lessonId={transcript.lesson_id} />
-								<LessonSummary key={`${transcript.lesson_id}:${transcript.updated_at}`} token={token} lessonId={transcript.lesson_id} />
-								<PublishedLessonSummaries
-									key={`published:${transcript.lesson_id}:${transcript.updated_at}`}
-									token={token}
-									lessonId={transcript.lesson_id}
-									formatTimecode={formatTimecode}
-									onOpenCitation={openTranscriptSegment}
-								/>
-								<LessonQuestion
-									key={`question:${transcript.lesson_id}:${transcript.updated_at}`}
-									token={token}
-									lessonId={transcript.lesson_id}
-									formatTimecode={formatTimecode}
-									onOpenCitation={openTranscriptSegment}
-								/>
-							</>
-						)}
-						<TranscriptView transcript={transcript} />
-					</>
+					<LessonMaterials
+						key={`${transcript.lesson_id}:${transcript.updated_at}`}
+						token={token}
+						transcript={transcript}
+						citationSegment={citationSegment}
+					/>
 				)}
 
 				{isOwner && status === 'FAILED' && (
