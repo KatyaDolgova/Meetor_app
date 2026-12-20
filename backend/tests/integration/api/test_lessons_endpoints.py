@@ -1,4 +1,5 @@
 import uuid
+from datetime import timedelta
 from pathlib import Path
 from unittest.mock import AsyncMock
 
@@ -69,6 +70,164 @@ async def shared_question_lesson(store, summary_lesson, client_id):
     await store.lesson_participant.add(lesson_id=summary_lesson, user_id=client_id)
     await store.session.commit()
     return summary_lesson
+
+
+@pytest_asyncio.fixture
+async def ready_summary(store, shared_question_lesson, specialist_id):
+    transcript = await store.lesson_transcript.find_one_or_none(
+        lesson_id=shared_question_lesson
+    )
+    material = await store.lesson_material.add(
+        lesson_id=shared_question_lesson,
+        creator_id=specialist_id,
+        type=LessonMaterialType.SUMMARY,
+        status=LessonMaterialStatus.DONE,
+        content={
+            "points": [{"text": "Тема урока.", "segment": 1, "start": 5, "end": 8}]
+        },
+        generation_progress={
+            "transcript_updated_at": transcript.updated_at.isoformat()
+        },
+    )
+    await store.session.commit()
+    return material.id
+
+
+def test_summary_creator_can_publish_and_unpublish_for_participants(
+    authed_specialist,
+    specialist_id,
+    client_id,
+    summary_lesson,
+    ready_summary,
+    monkeypatch,
+):
+    base = f"/lessons/{summary_lesson}/summary"
+    publication = f"{base}/{ready_summary}/publication"
+    assert authed_specialist.get(f"{base}/job").json()["is_public"] is False
+
+    monkeypatch.setitem(app.dependency_overrides, get_any_user_id, lambda: client_id)
+    assert authed_specialist.get(f"{base}/publications").json() == []
+    assert (
+        authed_specialist.patch(publication, json={"is_public": True}).status_code
+        == 404
+    )
+
+    monkeypatch.setitem(
+        app.dependency_overrides, get_any_user_id, lambda: specialist_id
+    )
+    for _ in range(2):
+        response = authed_specialist.patch(publication, json={"is_public": True})
+        assert response.status_code == 200
+        assert response.json()["is_public"] is True
+    assert authed_specialist.get(f"{base}/job").json()["is_public"] is True
+    assert authed_specialist.get(f"{base}/publications").json()[0]["is_own"] is True
+
+    monkeypatch.setitem(app.dependency_overrides, get_any_user_id, lambda: client_id)
+    assert authed_specialist.get(f"{base}/job").json() is None
+    assert authed_specialist.get(f"{base}/publications").json() == [
+        {
+            "id": str(ready_summary),
+            "creator_name": "T P",
+            "is_own": False,
+            "points": [{"text": "Тема урока.", "segment": 1, "start": 5.0, "end": 8.0}],
+        }
+    ]
+    assert (
+        authed_specialist.patch(publication, json={"is_public": False}).status_code
+        == 404
+    )
+
+    monkeypatch.setitem(
+        app.dependency_overrides, get_any_user_id, lambda: specialist_id
+    )
+    response = authed_specialist.patch(publication, json={"is_public": False})
+    assert response.status_code == 200
+    assert response.json()["is_public"] is False
+    assert authed_specialist.get(f"{base}/job").json()["id"] == str(ready_summary)
+    monkeypatch.setitem(app.dependency_overrides, get_any_user_id, lambda: client_id)
+    assert authed_specialist.get(f"{base}/publications").json() == []
+
+
+def test_summary_publications_hide_lesson_from_outsider(
+    authed_specialist, specialist_id, summary_lesson, ready_summary, monkeypatch
+):
+    base = f"/lessons/{summary_lesson}/summary"
+    publication = f"{base}/{ready_summary}/publication"
+    assert (
+        authed_specialist.patch(publication, json={"is_public": True}).status_code
+        == 200
+    )
+    monkeypatch.setitem(
+        app.dependency_overrides, get_any_user_id, lambda: specialist_id + 1000
+    )
+    assert authed_specialist.get(f"{base}/publications").status_code == 404
+    assert (
+        authed_specialist.patch(publication, json={"is_public": False}).status_code
+        == 404
+    )
+
+
+@pytest.mark.asyncio
+async def test_participant_can_publish_their_own_summary(
+    authed_client,
+    specialist_id,
+    client_id,
+    summary_lesson,
+    ready_summary,
+    store,
+    monkeypatch,
+):
+    await store.lesson_material.update(ready_summary, creator_id=client_id)
+    await store.session.commit()
+    base = f"/lessons/{summary_lesson}/summary"
+    publication = f"{base}/{ready_summary}/publication"
+    response = authed_client.patch(publication, json={"is_public": True})
+    assert response.status_code == 200
+    assert response.json()["is_public"] is True
+    monkeypatch.setitem(
+        app.dependency_overrides, get_any_user_id, lambda: specialist_id
+    )
+    assert authed_client.get(f"{base}/publications").json()[0]["id"] == str(
+        ready_summary
+    )
+    assert (
+        authed_client.patch(publication, json={"is_public": False}).status_code == 404
+    )
+
+
+def test_unfinished_summary_cannot_be_published(
+    authed_specialist, summary_lesson, paused_summary
+):
+    response = authed_specialist.patch(
+        f"/lessons/{summary_lesson}/summary/{paused_summary}/publication",
+        json={"is_public": True},
+    )
+    assert response.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_old_summary_is_not_listed_after_transcript_changes(
+    authed_specialist, summary_lesson, ready_summary, store
+):
+    base = f"/lessons/{summary_lesson}/summary"
+    publication = f"{base}/{ready_summary}/publication"
+    assert (
+        authed_specialist.patch(publication, json={"is_public": True}).status_code
+        == 200
+    )
+    assert len(authed_specialist.get(f"{base}/publications").json()) == 1
+
+    transcript = await store.lesson_transcript.find_one_or_none(
+        lesson_id=summary_lesson
+    )
+    transcript.updated_at += timedelta(seconds=1)
+    await store.session.commit()
+
+    assert authed_specialist.get(f"{base}/publications").json() == []
+    assert (
+        authed_specialist.patch(publication, json={"is_public": True}).status_code
+        == 404
+    )
 
 
 def test_owner_can_ask_question(
