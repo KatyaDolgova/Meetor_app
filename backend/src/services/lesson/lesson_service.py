@@ -226,6 +226,17 @@ class LessonService:
         self, user_id: int, lesson_id: UUID, question: str, cache: RedisCache | None
     ) -> LessonAnswer:
         transcript = await self.get_transcript(user_id=user_id, lesson_id=lesson_id)
+        return await self.answer_transcript_question(
+            user_id, transcript, question, cache
+        )
+
+    async def answer_transcript_question(
+        self,
+        user_id: int,
+        transcript: TranscriptSchema,
+        question: str,
+        cache: RedisCache | None,
+    ) -> LessonAnswer:
         if transcript.status != TranscriptStatus.DONE:
             raise HTTPException(
                 status.HTTP_409_CONFLICT, "Транскрипт урока ещё не готов."

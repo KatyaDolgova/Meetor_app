@@ -1,3 +1,4 @@
+from src.models.ai_chat import AIChat, AIChatExchange, AIChatSource
 from src.models.appointment import Appointment, AppointmentAttendee
 from src.models.availability_slot import AvailabilitySlot
 from src.models.base import Base, BaseWithTimestamps
@@ -47,6 +48,9 @@ __all__ = [
     "Chat",
     "ChatMember",
     "ChatMessage",
+    "AIChat",
+    "AIChatSource",
+    "AIChatExchange",
     "Appointment",
     "AppointmentAttendee",
     "AvailabilitySlot",
